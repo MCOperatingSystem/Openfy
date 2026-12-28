@@ -115,6 +115,8 @@ def playing():
 
 
 def main():
+    for genre in range(len(pretend.GENRES)):  # (now, so that the app doesn't wait for them)
+        pretend.audio(genre)
     server = pretend.serve()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     adb("logcat", "-c", ok=False)

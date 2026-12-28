@@ -48,7 +48,9 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
             var samples = ShortArray(0)
             var fed = false
             val stop = if (length == Long.MAX_VALUE) length else start + length
+            var moved = System.nanoTime()
             while (true) {
+                if (System.nanoTime() - moved > 30e9) throw IOException("The phone's decoder is stuck")
                 if (Thread.interrupted()) throw InterruptedException()
                 if (!fed) {
                     val i = codec.dequeueInputBuffer(10_000)
@@ -61,6 +63,7 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
                         } else {
                             codec.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
                             extractor.advance()
+                            moved = System.nanoTime()
                         }
                     }
                 }
@@ -79,6 +82,7 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
                         b.order(ByteOrder.nativeOrder()).asShortBuffer().get(samples, 0, n)
                     }
                     codec.releaseOutputBuffer(o, false)
+                    moved = System.nanoTime()
                     if (n > 0) sound(samples, n, rate, channels, info.presentationTimeUs)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
                 }
@@ -115,31 +119,52 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
             return size
         }
 
+        /** (Android reads tiny bits here and there: blocks in memory save hundreds of connections) */
+        private val blocks = object : LinkedHashMap<Long, ByteArray>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<Long, ByteArray>) = size > 24
+        }
+
         @Synchronized
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, count: Int): Int {
             try {
                 if (position >= getSize()) return -1
-                if (count == 0) return 0
-                if (position != at || open == null) {
-                    shut()
-                    open = factory.createDataSource().also { it.open(DataSpec(uri, position, size - position)) }
-                    at = position
-                }
                 var n = 0
-                while (n < count) {
-                    val r = open!!.read(buffer, offset + n, count - n)
-                    if (r == C.RESULT_END_OF_INPUT) break
-                    n += r
+                while (n < count && position + n < size) {
+                    val number = (position + n) / BLOCK
+                    val block = blocks.getOrPut(number) { block(number) }
+                    val from = (position + n - number * BLOCK).toInt()
+                    val m = minOf(count - n, block.size - from)
+                    block.copyInto(buffer, offset + n, from, from + m)
+                    n += m
                 }
-                at += n
-                return if (n == 0) -1 else n
+                return n
             } catch (e: IOException) {
                 failure = e
                 throw e
             }
         }
 
+        private fun block(number: Long): ByteArray {
+            val from = number * BLOCK
+            if (from != at || open == null) {
+                shut()
+                open = factory.createDataSource().also { it.open(DataSpec(uri, from, size - from)) }
+                at = from
+            }
+            val out = ByteArray(minOf(BLOCK, size - from).toInt())
+            var n = 0
+            while (n < out.size) {
+                val r = open!!.read(out, n, out.size - n)
+                if (r == C.RESULT_END_OF_INPUT) throw IOException("The song ended too early")
+                n += r
+            }
+            at += n
+            return out
+        }
+
         private fun shut() { try { open?.close() } catch (_: IOException) {}; open = null; at = -1 }
         @Synchronized override fun close() = shut()
     }
+
+    private companion object { const val BLOCK = 64L shl 10 }
 }

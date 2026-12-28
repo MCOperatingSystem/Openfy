@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.mcos.openfy
 
+import android.util.Log
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
 import java.nio.channels.FileChannel
@@ -21,6 +22,7 @@ class PhoneEar(private val app: App) : Ear {
 
     /** For songs that are played anyway (most of what's read is on the phone already then). */
     fun hear(song: Song): FloatArray? {
+        val start = System.currentTimeMillis()
         val scores = ArrayList<FloatArray>()
         Decoder(app.sound.factory(256L shl 10), song.id).use { decoder ->
             for (part in listOf(0.2, 0.45, 0.7)) {
@@ -33,6 +35,7 @@ class PhoneEar(private val app: App) : Ear {
                 }
             }
         }
+        Log.i("Openfy", "Listened to ${song.id} in ${System.currentTimeMillis() - start} ms")
         return if (scores.isEmpty()) null else Sounds.of(scores)
     }
 }
