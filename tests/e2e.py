@@ -91,7 +91,9 @@ def go(button, there):
         try:
             return see(there, timeout=15)
         except AssertionError as e:
-            print(f"{button} did nothing: {e}", flush=True)
+            print(f"{button} at {see(button)} did nothing: {str(e)[:200]}", flush=True)
+            windows = adb("shell", "dumpsys", "window", "windows").decode(errors="replace")
+            print("\n".join(l.strip()[:300] for l in windows.splitlines() if re.search(r"Window #|touchable|isOnScreen|mHasSurface|CurrentFocus", l))[:3500], flush=True)
     raise AssertionError(f"{button} doesn't lead to {there}")
 
 
@@ -135,6 +137,9 @@ def main():
     adb("shell", "am", "start", "-W", "-n", f"{APP}/org.mcos.openfy.MainActivity")
     see("Start the DJ")
     shot("1-home")
+    go("Library", "Liked songs")
+    go("Search", "Songs or artists")
+    go("Home", "Start the DJ")
 
     print("The quiz: a creator, then ratings (loves techno and blues)", flush=True)
     tap("Find my taste")
