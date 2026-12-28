@@ -43,6 +43,8 @@ class Music(private val app: App) : Player.Listener {
     var loading by mutableStateOf(false); private set
     /** The DJ is choosing and there is nothing to play yet. */
     var choosing by mutableStateOf(false); private set
+    /** The person skipped, but the DJ is still choosing what comes next. */
+    var waiting by mutableStateOf(false); private set
     var quiz by mutableStateOf(false); private set
     /** Why the DJ chose a song, by its id. */
     var whys by mutableStateOf(mapOf<String, String>()); private set
@@ -103,6 +105,7 @@ class Music(private val app: App) : Player.Listener {
         filling?.cancel()
         filling = null
         choosing = false
+        waiting = false
         failures = 0
         this.quiz = quiz
     }
@@ -115,7 +118,14 @@ class Music(private val app: App) : Player.Listener {
         fill()
     }
     fun next() {
-        if (player.hasNextMediaItem()) player.seekToNextMediaItem() else fill(because = true)
+        val now = song
+        if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+        else if (now == null || quiz || player.playbackState == Player.STATE_ENDED) fill(because = true)
+        else if (!waiting) {
+            // noticed right away, so that the DJ knows it while choosing; [goOn] moves on
+            waiting = true
+            passed(now, player.currentPosition)
+        }
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
     }
@@ -125,7 +135,19 @@ class Music(private val app: App) : Player.Listener {
     fun removeAt(at: Int) { if (at in 0 until player.mediaItemCount && at != player.currentMediaItemIndex) player.removeMediaItem(at) }
     fun playNext(song: Song) {
         if (player.mediaItemCount == 0 || quiz) play(listOf(song))
-        else player.addMediaItem(player.currentMediaItemIndex + 1, item(song))
+        else {
+            player.addMediaItem(player.currentMediaItemIndex + 1, item(song))
+            goOn()
+        }
+    }
+
+    /** The song the person was waiting for is there. */
+    private fun goOn() {
+        if (!waiting || !player.hasNextMediaItem()) return
+        waiting = false
+        quietly { player.seekToNextMediaItem() }
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
     }
 
     // -- the DJ
@@ -142,6 +164,7 @@ class Music(private val app: App) : Player.Listener {
                     player.addMediaItem(item(pick.song))
                     choosing = false
                     if (wasEmpty) { player.prepare(); player.play() }
+                    else if (waiting) goOn()
                     // everything was played while the DJ was still choosing
                     else if (player.playbackState == Player.STATE_ENDED && player.playWhenReady) quietly { player.seekToNextMediaItem() }
                 }
@@ -150,14 +173,20 @@ class Music(private val app: App) : Player.Listener {
             } catch (e: Exception) {
                 Log.w("Openfy", "The DJ found nothing", e)
                 // (with songs still waiting nobody needs to know; the next song tries again)
-                if (choosing || because || player.playbackState == Player.STATE_ENDED) app.say(app.explain(e))
+                if (choosing || waiting || because || player.playbackState == Player.STATE_ENDED) app.say(app.explain(e))
                 choosing = false
+                waiting = false
             }
         }
     }
 
     private fun finished(song: Song) = learn(song, What.FINISHED, 1.0)
-    private fun skipped(song: Song, part: Double) = learn(song, What.SKIPPED, part)
+
+    /** The person went on to the next song at [position]. */
+    private fun passed(song: Song, position: Long) {
+        val part = position / 1000.0 / song.seconds
+        if (part > 0.9) finished(song) else learn(song, What.SKIPPED, part)
+    }
 
     private fun learn(song: Song, what: What, value: Double) {
         app.scope.launch {
@@ -187,15 +216,12 @@ class Music(private val app: App) : Player.Listener {
         val song = old.mediaItem?.mediaId?.let { songs[it] }
         if (quiz || quiet || song == null || old.mediaItemIndex == new.mediaItemIndex) return
         if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) finished(song)
-        else if (reason == Player.DISCONTINUITY_REASON_SEEK && new.mediaItemIndex == old.mediaItemIndex + 1) {
-            val part = old.positionMs / 1000.0 / song.seconds
-            if (part > 0.9) finished(song) else skipped(song, part)
-        }
+        else if (reason == Player.DISCONTINUITY_REASON_SEEK && new.mediaItemIndex == old.mediaItemIndex + 1) passed(song, old.positionMs)
     }
 
     override fun onPlaybackStateChanged(state: Int) {
         loading = state == Player.STATE_BUFFERING
-        if (state == Player.STATE_ENDED && !quiz) { song?.let(::finished); fill(because = true) }
+        if (state == Player.STATE_ENDED && !quiz) { if (!waiting) song?.let(::finished); fill(because = true) }
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -204,7 +230,7 @@ class Music(private val app: App) : Player.Listener {
     }
 
     override fun onTimelineChanged(timeline: Timeline, reason: Int) = read()
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { read(); fill() }
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { waiting = false; read(); fill() }
 
     private fun read() {
         queue = (0 until player.mediaItemCount).mapNotNull { songs[player.getMediaItemAt(it).mediaId] }

@@ -195,6 +195,7 @@ def main():
     tap("Skip")
     skipped = until("the skip is noticed", lambda: happened("SKIPPED"))
     assert len(skipped) == 1 and skipped[0][2] < 0.9, skipped
+    until("the next song is there", lambda: not any(t.startswith("The DJ is choosing") for t, _ in screen()), timeout=240)
     until("it goes on playing", playing)
     time.sleep(5)
     # drag the position close to the end and let the song finish
