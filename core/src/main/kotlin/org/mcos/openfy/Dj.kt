@@ -4,6 +4,7 @@ package org.mcos.openfy
 import java.util.Random
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** A song the DJ chose, and why, in words for the person. */
 data class Pick(val song: Song, val why: String)
@@ -15,7 +16,8 @@ class NoMusic(message: String, cause: Throwable? = null) : Exception(message, ca
  * Chooses music. It looks for songs near what the person likes (and sometimes far from it), listens
  * to the most promising ones, and picks with what [Taste] learned so far.
  */
-class Dj(private val library: Library, private val source: Source, private val ear: Ear, private val random: Random = Random()) {
+class Dj(private val library: Library, private val source: Source, private val ear: Ear, private val random: Random = Random(),
+         private val patience: Long = 75_000) {
     private class Found(val song: Song, val why: String, val fresh: Boolean)
 
     private val pool = LinkedHashMap<String, Found>()  // by Song.key
@@ -77,8 +79,11 @@ class Dj(private val library: Library, private val source: Source, private val e
             return (first + rest).take(most)
         }
         val best = choices(blocked, known).varied(taste.imagine(random), count * 3 / 2)
-        val deafTo = listen(best.map { it.song })
-        val out = best.filter { it.song.id !in deafTo }.ifEmpty { best }.varied(library.taste()::guess, count)
+        listen(best.map { it.song }, patience)
+        val guess = library.taste()::guess
+        // (on a slow phone, the songs it had no time for fill up the end of the list, by their genre)
+        val out = best.filter { it.song.id !in deaf }.ifEmpty { best }
+            .varied({ guess(it) - if (library.sound(it.id) == null) 100.0 else 0.0 }, count)
         if (out.isEmpty()) throw NoMusic("No music found", failure)
         for (f in out) { pool.remove(f.song.key); used.addLast(f.song.key) }
         while (used.size > REMEMBER) used.removeFirst()
@@ -127,25 +132,28 @@ class Dj(private val library: Library, private val source: Source, private val e
         fun score(f: Found) = imagined(f.song) - if (f.song.artist.lowercase() in recentArtists) 1.0 else 0.0
         // listen to the most promising ones before choosing
         val best = choices.sortedByDescending(::score).take(LISTEN)
-        val deafTo = listen(best.map { it.song })
-        val heard = best.filter { it.song.id !in deafTo }
+        listen(best.map { it.song }, patience / 3)
+        val heard = best.filter { library.sound(it.song.id) != null }
         if (heard.isEmpty()) return best.first()
         val wiser = library.taste().imagine(random)
         return heard.maxBy { wiser(it.song) - if (it.song.artist.lowercase() in recentArtists) 1.0 else 0.0 }
     }
 
-    /** Listens to the songs that weren't heard yet, several at once. Gives back the ones that couldn't be heard. */
-    private fun listen(songs: List<Song>): Set<String> {
+    /** Listens to the songs that weren't heard yet, several at once, for at most [time] milliseconds. */
+    private fun listen(songs: List<Song>, time: Long) {
         val new = songs.filter { it.id !in deaf && library.sound(it.id) == null }
-        val heard = ears.invokeAll(new.map { song -> Callable { song to try { ear.listen(song) } catch (e: Exception) { null } } }).map { it.get() }
-        deaf += heard.filter { it.second == null }.map { it.first.id }
-        val sounds = heard.mapNotNull { (song, sound) -> sound?.let { song to it } }
+        val sounds = ArrayList<Pair<Song, FloatArray>>()
+        val all = ears.invokeAll(new.map { song -> Callable { try { ear.listen(song) } catch (e: Exception) { null } } }, time, TimeUnit.MILLISECONDS)
+        for ((song, answer) in new.zip(all)) {
+            if (answer.isCancelled) continue  // no time left for this one
+            val sound = answer.get()
+            if (sound != null) sounds += song to sound else deaf += song.id
+        }
         if (sounds.isNotEmpty()) library.heard(sounds)
-        return songs.map { it.id }.filterTo(HashSet()) { library.sound(it) == null }
     }
 
     private companion object {
-        val ears = Executors.newFixedThreadPool(4) { Thread(it, "ear").apply { isDaemon = true } }
+        val ears = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 4)) { Thread(it, "ear").apply { isDaemon = true } }
         const val ENOUGH = 12
         const val LISTEN = 4
         const val REMEMBER = 60

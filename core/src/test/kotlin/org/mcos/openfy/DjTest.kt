@@ -129,6 +129,17 @@ class DjTest {
         assertEquals(10, Dj(library(), world, { throw java.io.IOException() }, Random(1)).pick(10).size)
     }
 
+    @Test fun `a slow phone still gets its playlist in time`() {
+        val world = World()
+        val lib = library()
+        val start = System.nanoTime()
+        val list = Dj(lib, world, { Thread.sleep(400); world.listen(it) }, Random(1), patience = 1_000).playlist(25)
+        assertTrue((System.nanoTime() - start) / 1e9 < 4)
+        assertEquals(25, list.map { it.key }.toSet().size)
+        val heard = list.count { lib.sound(it.id) != null }
+        assertTrue("$heard", heard in 1..12)
+    }
+
     @Test fun `finished is neutral, skipped is bad, sooner is worse`() {
         val lib = library()
         val (a, b, c, d) = World().songs
