@@ -14,6 +14,7 @@ import random
 import re
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.parse
 
@@ -27,8 +28,16 @@ EXPIRED = set()  # tests put addresses here
 GIVEN = []
 
 
-@functools.lru_cache(None)
+LOCK = threading.Lock()
+
+
 def audio(genre):
+    with LOCK:
+        return make(genre)
+
+
+@functools.lru_cache(None)
+def make(genre):
     path = os.path.join(FILES, f"{genre}.{'webm' if genre % 2 else 'm4a'}")
     tone = 110 * 2 ** (genre / 6)
     sound = f"aevalsrc='0.4*sin(2*PI*{tone}*t)*exp(-3*mod(t*{1 + genre % 4}\\,1))+0.1*sin(2*PI*{tone * 1.5}*t):d={SECONDS}:s=48000'"
@@ -95,8 +104,15 @@ class Pretend(http.server.BaseHTTPRequestHandler):
         self.send(200, json.dumps(out).encode())
 
 
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass  # (the app stops reading in the middle of a song all the time)
+
+
 def serve(port=8765):
-    return http.server.ThreadingHTTPServer(("0.0.0.0", port), Pretend)
+    return Server(("0.0.0.0", port), Pretend)
 
 
 if __name__ == "__main__":

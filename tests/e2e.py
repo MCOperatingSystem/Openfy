@@ -145,7 +145,9 @@ def main():
     print("asked:", asked, flush=True)
     assert len(set(asked)) >= 7 and "Blues" in asked, asked
     tap("Make my playlist now")
+    start = time.time()
     see("Made for you", timeout=240)
+    print(f"the playlist took {time.time() - start:.0f} s", flush=True)
     made = until("a playlist", lambda: library()["playlists"])[0]
     assert len(made["songs"]) == 25, made
     until("the playlist plays", playing)
@@ -250,6 +252,6 @@ try:
     real()
 except BaseException:
     shot("failed")
-    print(adb("logcat", "-d", "-s", "Openfy", "AndroidRuntime", "ExoPlayerImplInternal").decode(errors="replace")[-6000:], flush=True)
+    print(adb("logcat", "-d", "-s", "Openfy", "ExoPlayerImplInternal").decode(errors="replace")[-6000:], flush=True)
     raise
 print("Everything works")

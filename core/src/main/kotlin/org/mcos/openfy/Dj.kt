@@ -2,6 +2,8 @@
 package org.mcos.openfy
 
 import java.util.Random
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 /** A song the DJ chose, and why, in words for the person. */
 data class Pick(val song: Song, val why: String)
@@ -54,8 +56,34 @@ class Dj(private val library: Library, private val source: Source, private val e
         return out
     }
 
-    /** A playlist: like [pick], but it never repeats what a playlist already has. */
-    fun playlist(count: Int): List<Song> = pick(count).map { it.song }
+    /** A playlist of songs that aren't alike too much: at most two by the same artist. */
+    @Synchronized
+    fun playlist(count: Int): List<Song> {
+        val opinions = library.opinions()
+        val taste = library.taste()
+        val blocked = opinions.filter { it.liked < -0.2 }.mapTo(HashSet()) { it.song.key }
+        blocked += used
+        val known = opinions.mapTo(HashSet()) { it.song.key }
+        var failure: Exception? = null
+        for (look in 0 until count) {
+            if (look >= count / 3 && choices(blocked, known).size >= count * 2) break
+            try { search(taste, opinions) } catch (e: Exception) { failure = e }
+            if (look >= 4 && pool.isEmpty()) break
+        }
+        fun List<Found>.varied(score: (Song) -> Double, most: Int): List<Found> {
+            val artists = HashMap<String, Int>()
+            val (first, rest) = map { it to score(it.song) }.sortedByDescending { it.second }.map { it.first }
+                .partition { artists.merge(it.song.artist.lowercase(), 1, Int::plus)!! <= 2 }
+            return (first + rest).take(most)
+        }
+        val best = choices(blocked, known).varied(taste.imagine(random), count * 3 / 2)
+        val deafTo = listen(best.map { it.song })
+        val out = best.filter { it.song.id !in deafTo }.ifEmpty { best }.varied(library.taste()::guess, count)
+        if (out.isEmpty()) throw NoMusic("No music found", failure)
+        for (f in out) { pool.remove(f.song.key); used.addLast(f.song.key) }
+        while (used.size > REMEMBER) used.removeFirst()
+        return out.map { it.song }.shuffled(random)
+    }
 
     private fun choices(blocked: Set<String>, known: Set<String>): List<Found> =
         // (songs they know come back only when the DJ brings them back on purpose)
@@ -99,20 +127,25 @@ class Dj(private val library: Library, private val source: Source, private val e
         fun score(f: Found) = imagined(f.song) - if (f.song.artist.lowercase() in recentArtists) 1.0 else 0.0
         // listen to the most promising ones before choosing
         val best = choices.sortedByDescending(::score).take(LISTEN)
-        val heard = best.filter { library.sound(it.song.id) != null || hear(it.song) }
+        val deafTo = listen(best.map { it.song })
+        val heard = best.filter { it.song.id !in deafTo }
         if (heard.isEmpty()) return best.first()
         val wiser = library.taste().imagine(random)
         return heard.maxBy { wiser(it.song) - if (it.song.artist.lowercase() in recentArtists) 1.0 else 0.0 }
     }
 
-    private fun hear(song: Song): Boolean {
-        if (song.id in deaf) return false
-        val sound = try { ear.listen(song) } catch (e: Exception) { null }
-        if (sound == null) deaf += song.id else library.heard(song, sound)
-        return sound != null
+    /** Listens to the songs that weren't heard yet, several at once. Gives back the ones that couldn't be heard. */
+    private fun listen(songs: List<Song>): Set<String> {
+        val new = songs.filter { it.id !in deaf && library.sound(it.id) == null }
+        ears.invokeAll(new.map { song -> Callable { song to try { ear.listen(song) } catch (e: Exception) { null } } }).forEach {
+            val (song, sound) = it.get()
+            if (sound == null) deaf += song.id else library.heard(song, sound)
+        }
+        return songs.map { it.id }.filterTo(HashSet()) { library.sound(it) == null }
     }
 
     private companion object {
+        val ears = Executors.newFixedThreadPool(4) { Thread(it, "ear").apply { isDaemon = true } }
         const val ENOUGH = 12
         const val LISTEN = 4
         const val REMEMBER = 60

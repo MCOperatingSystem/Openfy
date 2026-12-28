@@ -17,8 +17,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-// The tests here ask the real YouTube: gradle :youtube:test -Pyoutube
+// YouTubeTest asks the real YouTube, only with -Pyoutube: gradle :youtube:test -Pyoutube
 tasks.test {
-    onlyIf { providers.gradleProperty("youtube").isPresent }
+    if (!providers.gradleProperty("youtube").isPresent) exclude("**/YouTubeTest*")
     testLogging { showStandardStreams = true }
 }

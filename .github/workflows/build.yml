@@ -43,7 +43,7 @@ jobs:
       - name: ffmpeg reads the MP3s back
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Test the DJ, the library and the MP3s
-        run: gradle :core:test
+        run: gradle :core:test :youtube:test
       - name: Build the APKs
         env:
           APP_VERSION: ${{ steps.v.outputs.version }}
@@ -100,11 +100,18 @@ jobs:
           profile: pixel_5
           disable-animations: true
           script: python3 tests/e2e.py apks shots
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screens-${{ matrix.api }}
-          path: shots
+      - name: Keep the pictures on a branch of their own
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          TOKEN: ${{ github.token }}
+          BRANCH: emulator-screenshots-${{ matrix.api }}
+        run: |
+          cd shots
+          git init -q -b "$BRANCH"
+          git add .
+          git -c user.name=openfy-ci -c user.email=ci@users.noreply.github.com commit -qm "Screens of ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
 
   release:
     if: github.event_name == 'push'

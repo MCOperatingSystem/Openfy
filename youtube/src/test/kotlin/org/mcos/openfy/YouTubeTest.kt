@@ -2,7 +2,9 @@
 package org.mcos.openfy
 
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNoException
 import org.junit.Test
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -39,7 +41,14 @@ class YouTubeTest {
     }
 
     @Test fun sound() {
-        val address = youtube.audio(youtube.search("daft punk one more time").first().id)
+        val song = youtube.search("daft punk one more time").first()
+        val address = try {
+            youtube.audio(song.id)
+        } catch (e: SignInConfirmNotBotException) {
+            println("sound: NOT TESTED, YouTube refuses this data centre: ${e.message}")
+            assumeNoException(e)
+            return
+        }
         val c = URL(address).openConnection() as HttpURLConnection
         c.setRequestProperty("Range", "bytes=0-99999")
         println("sound: ${c.responseCode} ${c.contentType} ${c.inputStream.readBytes().size}")

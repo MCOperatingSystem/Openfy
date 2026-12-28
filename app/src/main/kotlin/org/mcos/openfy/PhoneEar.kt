@@ -20,7 +20,6 @@ class PhoneEar(private val app: App) : Ear {
     override fun listen(song: Song): FloatArray? = if (app.mayListenAhead) hear(song) else null
 
     /** For songs that are played anyway (most of what's read is on the phone already then). */
-    @Synchronized
     fun hear(song: Song): FloatArray? {
         val scores = ArrayList<FloatArray>()
         Decoder(app.sound.factory(256L shl 10), song.id).use { decoder ->
@@ -29,7 +28,7 @@ class PhoneEar(private val app: App) : Ear {
                 decoder.decode((song.seconds * part * 1e6).toLong(), 6_000_000) { pcm, n, rate, channels, _ -> samples.add(pcm, n, rate, channels) }
                 for (w in 0 until samples.count / Sounds.WINDOW) {
                     val out = Array(1) { FloatArray(Sounds.CLASSES) }
-                    ai.run(samples.out.copyOfRange(w * Sounds.WINDOW, (w + 1) * Sounds.WINDOW), out)
+                    synchronized(this) { ai.run(samples.out.copyOfRange(w * Sounds.WINDOW, (w + 1) * Sounds.WINDOW), out) }
                     scores.add(out[0])
                 }
             }

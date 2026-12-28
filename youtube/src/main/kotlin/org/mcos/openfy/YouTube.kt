@@ -74,19 +74,26 @@ class YouTube : Source {
     private fun song(item: StreamInfoItem): Song? {
         if (item.isShortFormContent || item.duration <= 0) return null
         val id = ID.find(item.url)?.groupValues?.get(1) ?: return null
-        var artist = item.uploaderName.orEmpty().removeSuffix(" - Topic").removeSuffix("VEVO").trim()
-        var title = item.name
-        // "Artist - Title", as videos are called
-        val at = title.indexOf(" - ")
-        if (at > 0 && title.take(at).filter(Char::isLetterOrDigit).equals(artist.filter(Char::isLetterOrDigit), ignoreCase = true)) {
-            artist = title.take(at).trim()
-            title = title.drop(at + 3).trim()
-        }
+        val (artist, title) = names(item.uploaderName.orEmpty(), item.name)
         return Song(id, title, artist, item.duration.toInt(), "https://i.ytimg.com/vi/$id/mqdefault.jpg")
     }
 
-    private companion object {
-        val ID = Regex("(?:v=|youtu\\.be/)([\\w-]{11})")
+    internal companion object {
+        private val ID = Regex("(?:v=|youtu\\.be/)([\\w-]{11})")
+        private val EXTRA = Regex("\\s*[(\\[][^)\\]]*\\b(official|lyrics?|audio|video|visuali[sz]er|hd|hq|4k|m/v)\\b[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
+        private val VERSION = Regex("^(\\d{4}|remaster|live|radio|extended|original|from|single|album|mono|stereo|acoustic|remix|instrumental|edit).*", RegexOption.IGNORE_CASE)
+
+        /** The artist and the title. Videos are often called "Artist - Title (Official Video)", by anybody. */
+        fun names(by: String, called: String): Pair<String, String> {
+            val uploader = by.removeSuffix(" - Topic").removeSuffix("VEVO").trim()
+            val title = called.replace(EXTRA, "").trim().ifEmpty { called }
+            val parts = title.split(" - ", " \u2013 ", limit = 2).map { it.trim().trim('"') }
+            if (parts.size < 2 || parts.any { it.isEmpty() } || VERSION.matches(parts[1])) return uploader to title
+            fun simple(s: String) = s.lowercase().filter(Char::isLetterOrDigit)
+            // "Title - Artist", by the artist
+            if (simple(parts[1]) == simple(uploader)) return uploader to parts[0]
+            return parts[0] to parts[1]
+        }
     }
 
     /** NewPipe Extractor's way to the internet. */
