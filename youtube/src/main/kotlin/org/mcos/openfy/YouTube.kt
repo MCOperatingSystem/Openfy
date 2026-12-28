@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.mcos.openfy
+
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
+import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory as Filter
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+
+/** Finds music on YouTube (with NewPipe Extractor: no account, no key). */
+class YouTube : Source {
+    private val service = ServiceList.YouTube
+
+    init {
+        val here = Locale.getDefault()
+        NewPipe.init(Web, Localization("en", "GB"), ContentCountry(here.country.ifEmpty { "US" }))
+    }
+
+    override fun search(words: String): List<Song> = find(words, Filter.MUSIC_SONGS).filterIsInstance<StreamInfoItem>().mapNotNull(::song)
+
+    /** (YouTube Music's own artist search is unfinished in NewPipe Extractor: the artists of the songs it finds instead) */
+    override fun creators(words: String): List<String> {
+        val found = search(words).flatMap { it.artist.split(", ", " & ").map(String::trim) }.filter { it.isNotEmpty() }
+        val often = found.groupingBy { it }.eachCount()
+        return often.keys.sortedWith(compareByDescending<String> { it.contains(words.trim(), ignoreCase = true) }.thenByDescending { often[it] }).take(6)
+    }
+
+    override fun byCreator(name: String): List<Song> {
+        val all = search(name)
+        return all.filter { it.artist.contains(name, ignoreCase = true) }.ifEmpty { all }
+    }
+
+    /** YouTube's own mix for this song. */
+    override fun similar(song: Song): List<Song> =
+        PlaylistInfo.getInfo(service, "https://www.youtube.com/watch?v=${song.id}&list=RD${song.id}").relatedItems
+            .mapNotNull(::song).filter { it.id != song.id }
+
+    /** From one of the first few playlists people made of that genre. */
+    override fun genre(genre: Genre): List<Song> {
+        val lists = find(genre.words, Filter.MUSIC_PLAYLISTS).filterIsInstance<PlaylistInfoItem>().take(5).shuffled()
+        for (list in lists) {
+            val songs = try { PlaylistInfo.getInfo(service, list.url).relatedItems.mapNotNull(::song) } catch (e: Exception) { continue }
+            if (songs.count { it.pickable } >= 5) return songs
+        }
+        // (some genres are mostly hour-long mixes)
+        return search(genre.words).filter { it.pickable }.ifEmpty { search("${genre.name} song") }
+    }
+
+    override fun audio(id: String): String {
+        val streams = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$id").audioStreams
+            .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        // (dubbed videos have several languages: the first is the original)
+        val original = streams.firstOrNull()?.audioTrackId
+        return streams.filter { it.audioTrackId == original }.maxByOrNull { it.averageBitrate }?.content
+            ?: throw IOException("YouTube gave no sound for this song")
+    }
+
+    private fun find(words: String, filter: String) =
+        SearchInfo.getInfo(service, service.searchQHFactory.fromQuery(words, listOf(filter), "")).relatedItems
+
+    private fun song(item: StreamInfoItem): Song? {
+        if (item.isShortFormContent || item.duration <= 0) return null
+        val id = ID.find(item.url)?.groupValues?.get(1) ?: return null
+        val (artist, title) = names(item.uploaderName.orEmpty(), item.name)
+        return Song(id, title, artist, item.duration.toInt(), "https://i.ytimg.com/vi/$id/mqdefault.jpg")
+    }
+
+    internal companion object {
+        private val ID = Regex("(?:v=|youtu\\.be/)([\\w-]{11})")
+        private val EXTRA = Regex("\\s*[(\\[][^)\\]]*\\b(official|lyrics?|audio|video|visuali[sz]er|hd|hq|4k|m/v)\\b[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
+        private val VERSION = Regex("^(\\d{4}|remaster|live|radio|extended|original|from|single|album|mono|stereo|acoustic|remix|instrumental|edit).*", RegexOption.IGNORE_CASE)
+
+        /** The artist and the title. Videos are often called "Artist - Title (Official Video)", by anybody. */
+        fun names(by: String, called: String): Pair<String, String> {
+            val uploader = by.removeSuffix(" - Topic").removeSuffix("VEVO").trim()
+            val title = called.replace(EXTRA, "").trim().ifEmpty { called }
+            val parts = title.split(" - ", " \u2013 ", limit = 2).map { it.trim().trim('"') }
+            if (parts.size < 2 || parts.any { it.isEmpty() } || VERSION.matches(parts[1])) return uploader to title
+            fun simple(s: String) = s.lowercase().filter(Char::isLetterOrDigit)
+            // "Title - Artist", by the artist
+            if (simple(parts[1]) == simple(uploader)) return uploader to parts[0]
+            return parts[0] to parts[1]
+        }
+    }
+
+    /** NewPipe Extractor's way to the internet. */
+    private object Web : Downloader() {
+        override fun execute(request: Request): Response {
+            val c = URL(request.url()).openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 15000
+                c.readTimeout = 20000
+                c.requestMethod = request.httpMethod()
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0")
+                for ((name, values) in request.headers()) {
+                    values.forEachIndexed { i, v -> if (i == 0) c.setRequestProperty(name, v) else c.addRequestProperty(name, v) }
+                }
+                request.dataToSend()?.let { c.doOutput = true; c.outputStream.use { o -> o.write(it) } }
+                val code = c.responseCode
+                if (code == 429) throw ReCaptchaException("YouTube is asking to wait", request.url())
+                val body = (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().decodeToString() }.orEmpty()
+                return Response(code, c.responseMessage, c.headerFields.filterKeys { it != null }, body, c.url.toString())
+            } finally {
+                c.disconnect()
+            }
+        }
+    }
+}

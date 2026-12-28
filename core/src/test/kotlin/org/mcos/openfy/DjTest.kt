@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.mcos.openfy
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.Random
+
+/** A pretend YouTube where every genre has its own sound (with some of a neighbour's). */
+class World(seed: Long = 1) : Source, Ear {
+    private val random = Random(seed)
+    val songs = Genres.ALL.flatMap { g ->
+        (1..60).map { n -> Song("${g.name}-$n", "${g.name} song $n", "${g.name} artist ${n % 12}", 200, "", null) }
+    }
+    var broken = false
+    var listened = 0
+    fun genreOf(s: Song) = s.id.substringBeforeLast("-")
+    private fun of(genre: String) = songs.filter { genreOf(it) == genre }.shuffled(random).take(25)
+    private fun check() { if (broken) throw java.io.IOException("offline") }
+
+    override fun search(words: String): List<Song> = songs.filter { words in it.title }
+    override fun creators(words: String): List<String> = songs.map { it.artist }.distinct().filter { words in it }
+    override fun byCreator(name: String): List<Song> { check(); return songs.filter { it.artist == name } }
+    override fun similar(song: Song): List<Song> { check(); return of(genreOf(song)).take(18) + songs.shuffled(random).take(7) }
+    override fun genre(genre: Genre): List<Song> { check(); return of(genre.name) }
+    override fun audio(id: String) = ""
+    override fun listen(song: Song): FloatArray {
+        listened++
+        val g = Genres.ALL.indexOfFirst { it.name == genreOf(song) }
+        val r = Random(g * 31L)
+        val r2 = Random(song.id.hashCode().toLong())
+        return FloatArray(Sounds.SIZE) { i ->
+            val own = if (Sounds.NAMES[i] == Genres.ALL[g].sound) 0.6 else if (r.nextDouble() < 0.1) 0.4 else 0.05
+            (own + r2.nextGaussian() * 0.05).toFloat().coerceIn(0f, 1f)
+        }
+    }
+}
+
+class DjTest {
+    @get:Rule val folder = TemporaryFolder()
+    private var clock = 0L
+    private fun library(file: File = File(folder.root, "library.json")) = Library(file) { ++clock }
+
+    @Test fun `the listening AI's names are where YAMNet has them`() {
+        assertEquals(9 + 145, Sounds.SIZE)
+        assertEquals(Sounds.SIZE, Sounds.NAMES.size)
+        assertEquals("Singing", Sounds.NAMES[0])
+        assertEquals("Music", Sounds.NAMES[9])
+        assertEquals("Scary music", Sounds.NAMES.last())
+        for (g in Genres.ALL) g.sound?.let { assertTrue(it, it in Sounds.NAMES) }
+        val scores = FloatArray(Sounds.CLASSES).also { it[276] = 1f }
+        assertEquals(1f, Sounds.of(listOf(scores)).last(), 0.01f)
+        assertEquals(0f, Sounds.of(listOf(scores)).first(), 0.01f)
+    }
+
+    /** Somebody who skips everything but their genres, and never presses anything else. */
+    private fun shareOfTheirs(seed: Long, loves: Set<String>): Pair<Double, Double> {
+        val world = World(seed)
+        val lib = library(File(folder.root, "lib$seed.json"))
+        val dj = Dj(lib, world, world, Random(seed))
+        val hits = (1..80).map {
+            val song = dj.pick(1).single().song
+            val theirs = world.genreOf(song) in loves
+            if (theirs) lib.happened(song, What.FINISHED) else lib.happened(song, What.SKIPPED, 0.1)
+            if (theirs) 1.0 else 0.0
+        }
+        return hits.take(15).average() to hits.takeLast(30).average()
+    }
+
+    @Test fun `learns from nothing but skips`() {
+        val results = (1L..5L).map { shareOfTheirs(it, setOf("Techno", "Jazz", "Reggae")) }
+        println("share of songs they like, first 15 -> last 30: $results")
+        val late = results.map { it.second }.average()
+        assertTrue("late $late", late > 0.6)
+        assertTrue(late > results.map { it.first }.average() + 0.2)
+    }
+
+    @Test fun `the quiz finds the music somebody likes`() {
+        val good = (1L..5L).map { seed ->
+            val world = World(seed)
+            val lib = library(File(folder.root, "quiz$seed.json"))
+            lib.chooseCreators(listOf("Blues artist 3"))
+            val quiz = Quiz(lib, world, world, Random(seed))
+            val loves = setOf("Blues", "Rock", "Classical")
+            val asked = ArrayList<String>()
+            while (!quiz.done) {
+                val s = quiz.next()
+                asked += world.genreOf(s)
+                quiz.rate(s, if (world.genreOf(s) in loves) 9 else 3)
+                quiz.hear(s)
+            }
+            assertTrue("different genres: $asked", asked.toSet().size >= 12)
+            assertTrue("Blues" in asked)
+            val list = Dj(lib, world, world, Random(seed)).playlist(25)
+            assertEquals(25, list.map { it.key }.toSet().size)
+            list.count { world.genreOf(it) in loves } / 25.0
+        }
+        println("share of the playlist they like: $good")
+        assertTrue("$good", good.average() > 0.6)
+    }
+
+    @Test fun `never plays what was skipped, or the same twice in a row`() {
+        val world = World()
+        val lib = library()
+        val dj = Dj(lib, world, world, Random(4))
+        val first = dj.pick(5).map { it.song }
+        first.forEach { lib.happened(it, What.SKIPPED, 0.05) }
+        val more = Dj(lib, world, world, Random(4)).pick(40).map { it.song }
+        assertTrue(more.none { m -> first.any { it.key == m.key } })
+        assertEquals(40, more.map { it.key }.toSet().size)
+    }
+
+    @Test fun `offline is said, not guessed`() {
+        val world = World().also { it.broken = true }
+        val e = assertThrows(NoMusic::class.java) { Dj(library(), world, world).pick(3) }
+        assertTrue(e.cause is java.io.IOException)
+        assertThrows(NoMusic::class.java) { Quiz(library(), world, world).next() }
+    }
+
+    @Test fun `a song that can't be listened to is no problem`() {
+        val world = World()
+        assertEquals(10, Dj(library(), world, { null }, Random(1)).pick(10).size)
+        assertEquals(10, Dj(library(), world, { throw java.io.IOException() }, Random(1)).pick(10).size)
+    }
+
+    @Test fun `a slow phone still gets its playlist in time`() {
+        val world = World()
+        val lib = library()
+        val start = System.nanoTime()
+        val list = Dj(lib, world, { Thread.sleep(400); world.listen(it) }, Random(1), patience = 1_000).playlist(25)
+        assertTrue((System.nanoTime() - start) / 1e9 < 4)
+        assertEquals(25, list.map { it.key }.toSet().size)
+        val heard = list.count { lib.sound(it.id) != null }
+        assertTrue("$heard", heard in 1..12)
+    }
+
+    @Test fun `on mobile data it doesn't listen ahead, and does again on Wi-Fi`() {
+        val world = World()
+        var wifi = false
+        val ear = object : Ear {
+            override fun listen(song: Song): FloatArray { assertTrue(wifi); return world.listen(song) }
+            override val ahead get() = wifi
+        }
+        val lib = library()
+        val dj = Dj(lib, world, ear, Random(1))
+        assertEquals(25, dj.playlist(25).size)
+        assertEquals(5, dj.pick(5).size)
+        wifi = true
+        assertTrue(dj.pick(5).all { lib.sound(it.song.id) != null })
+    }
+
+    @Test fun `finished is neutral, skipped is bad, sooner is worse`() {
+        val lib = library()
+        val (a, b, c, d) = World().songs
+        lib.happened(a, What.FINISHED)
+        lib.happened(b, What.SKIPPED, 0.05)
+        lib.happened(c, What.SKIPPED, 0.8)
+        lib.happened(d, What.RATED, 10.0)
+        val o = lib.opinions().associate { it.song.id to it.liked }
+        assertEquals(0.0, o[a.id]!!, 1e-9)
+        assertTrue(o[b.id]!! < o[c.id]!! && o[c.id]!! < 0)
+        assertEquals(1.0, o[d.id]!!, 1e-9)
+    }
+
+    @Test fun `remembers everything`() {
+        val file = File(folder.root, "library.json")
+        val world = World()
+        val lib = library(file)
+        val (a, b, c) = world.songs
+        lib.happened(a.copy(genre = "Pop"), What.LIKED)
+        lib.happened(b, What.LIKED)
+        lib.happened(b, What.UNLIKED)
+        lib.heard(a, world.listen(a))
+        val list = lib.newPlaylist(" Mine ", listOf(a, b, a))
+        lib.add(list.id, c); lib.add(list.id, c); lib.remove(list.id, b.id)
+        assertEquals("Mine 2", lib.newPlaylist("Mine").name)
+        lib.chooseCreators(listOf("X", "X", "Y"))
+        lib.downloaded(c, "content://1")
+        val again = library(file)
+        assertEquals(listOf(a.id), again.liked().map { it.id })
+        assertEquals("Pop", again.song(a.id)!!.genre)
+        assertEquals(listOf(a.id, c.id), again.playlist(list.id)!!.songs)
+        assertEquals(listOf("X", "Y"), again.creators())
+        assertEquals(mapOf(c.id to "content://1"), again.downloads())
+        for ((x, y) in lib.sound(a.id)!!.zip(again.sound(a.id)!!)) assertEquals(x, y, 0.005f)
+        // the file cut off by a dying battery: the one before it is used
+        file.writeText(file.readText().take(50))
+        assertEquals(1, library(file).liked().size)
+        again.forgetTaste()
+        assertEquals(1, again.liked().size)
+        assertNull(again.taste().words(true).firstOrNull())
+    }
+
+    @Test fun `hour-long mixes are not songs`() {
+        fun s(t: String, n: Int) = Song("x", t, "a", n, "")
+        assertFalse(s("Jazz for studying", 7200).pickable)
+        assertFalse(s("Queen - Full Album", 500).pickable)
+        assertTrue(s("Song", 200).pickable)
+        assertEquals(s("Song (Official Video)", 200).key, s("song [HD]", 201).key)
+    }
+}

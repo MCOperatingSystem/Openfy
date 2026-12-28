@@ -1,0 +1,128 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' |
+                     grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -1)
+            latest=${latest:-0.0.0}
+            version=${latest%.*}.$(( ${latest##*.} + 1 ))
+          else
+            version=0.0.1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: ffmpeg reads the MP3s back
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Test the DJ, the library and the MP3s
+        run: gradle :core:test :youtube:test
+      - name: Build the APKs
+        env:
+          APP_VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          gradle :app:assembleRelease :app:assembleDebug
+          mkdir out
+          cp app/build/outputs/apk/release/app-release.apk "out/openfy-$APP_VERSION.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk out/openfy-test.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" verify --print-certs "out/openfy-$APP_VERSION.apk"
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: out/*.apk
+
+  youtube:
+    # Asks the real YouTube. It refuses the sound to many data centres, so this never stops a release
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - run: gradle :youtube:test -Pyoutube --continue
+
+  android:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+          path: apks
+      - run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          script: python3 tests/e2e.py apks shots
+      - name: Keep the pictures on a branch of their own
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          TOKEN: ${{ github.token }}
+          BRANCH: emulator-screenshots-${{ matrix.api }}
+        run: |
+          cd shots
+          git init -q -b "$BRANCH"
+          git add .
+          git -c user.name=openfy-ci -c user.email=ci@users.noreply.github.com commit -qm "Screens of ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
+
+  release:
+    if: github.event_name == 'push'
+    needs: [apk, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+          path: out
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.apk.outputs.version }}
+        run: gh release create "$TAG" "out/openfy-${TAG#v}.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Openfy $TAG" --generate-notes --latest

@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.mcos.openfy
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+
+/** First the creators they like (it can be skipped), then songs to rate, then their playlist. */
+@Composable
+fun QuizScreen(leave: () -> Unit, open: (Long) -> Unit) {
+    val app = LocalContext.current.app
+    var quiz by remember { mutableStateOf<Quiz?>(null) }
+    var making by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Heading("Find my taste", Modifier.weight(1f))
+            IconButton(leave) { Icon(Icons.Default.Close, "Close") }
+        }
+        val q = quiz
+        when {
+            making -> Making(app, open) { making = false }
+            q == null -> Creators { names ->
+                app.library.chooseCreators(names)
+                quiz = Quiz(app.library, app.source, app.ear)
+            }
+            else -> Rating(q) { app.music.endQuiz(); making = true }
+        }
+    }
+}
+
+@Composable
+private fun Creators(done: (List<String>) -> Unit) {
+    val app = LocalContext.current.app
+    var chosen by remember { mutableStateOf(app.library.creators()) }
+    var words by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf(listOf<String>()) }
+    val worker = rememberWorker()
+    LaunchedEffect(words) {
+        if (words.trim().length < 2) { found = emptyList(); return@LaunchedEffect }
+        delay(500)  // (until they stop typing)
+        val w = words.trim()
+        worker.run({ app.source.creators(w) }) { found = it }
+    }
+    fun add(name: String) { chosen = (chosen + name).distinct(); words = "" }
+    Note("Which artists or creators do you like?")
+    OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true, placeholder = { Text("Type a name") },
+        leadingIcon = { Icon(Icons.Default.Search, null) }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { if (words.isNotBlank()) add(found.firstOrNull() ?: words.trim()) }))
+    if (worker.busy) Waiting("Searching…")
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (name in found) if (name !in chosen) SuggestionChip({ add(name) }, { Text(name) })
+    }
+    if (chosen.isNotEmpty()) {
+        Note("You like:")
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (name in chosen) InputChip(true, { chosen = chosen - name }, { Text(name) }, trailingIcon = { Icon(Icons.Default.Close, "Remove $name") })
+        }
+    }
+    Row(Modifier.padding(16.dp)) {
+        if (chosen.isNotEmpty()) Button({ done(chosen) }) { Text("Next") }
+        TextButton({ done(emptyList()) }) { Text("Skip this question") }
+    }
+}
+
+@Composable
+private fun Rating(quiz: Quiz, done: () -> Unit) {
+    val app = LocalContext.current.app
+    val worker = rememberWorker()
+    var song by remember { mutableStateOf<Song?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var turn by remember { mutableIntStateOf(0) }
+    LaunchedEffect(turn) {
+        failed = false
+        worker.run({ quiz.next() }, { failed = true }) { song = it; app.music.preview(it) }
+    }
+    fun rate(rating: Int?) {
+        val s = song ?: return
+        song = null
+        // (on the app's own scope: leaving the screen doesn't lose the answer)
+        app.scope.launch {
+            kotlinx.coroutines.withContext(Dispatchers.IO) { quiz.rate(s, rating) }
+            launch(Dispatchers.IO) { if (rating != null) try { quiz.hear(s) } catch (e: Exception) { android.util.Log.w("Openfy", "Couldn't listen", e) } }
+            if (quiz.done) done() else turn++
+        }
+    }
+    turn  // (the counts below change with it)
+    LinearProgressIndicator({ quiz.rated / Quiz.SONGS.toFloat() }, Modifier.fillMaxWidth().padding(16.dp))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val s = song
+        if (failed) {
+            Note("No song arrived.")
+            Button({ turn++ }) { Text("Try again") }
+        } else if (s == null) Waiting("Looking for the next song…")
+        else {
+            Cover(s, 200.dp)
+            Text(s.title, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(s.artist, color = muted, textAlign = TextAlign.Center)
+            if (app.music.loading) Waiting("Loading…") else PlayButton()
+            Text("How much do you like it?", Modifier.padding(8.dp))
+            FlowRow(maxItemsInEachRow = 5, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (n in 1..10) FilledTonalButton({ rate(n) }, Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) { Text("$n") }
+            }
+            TextButton({ rate(null) }) { Text("I can't say") }
+        }
+        if (quiz.enough) OutlinedButton(done) { Text("Make my playlist now") }
+    }
+}
+
+@Composable
+private fun Making(app: App, open: (Long) -> Unit, failed: () -> Unit) {
+    val worker = rememberWorker()
+    LaunchedEffect(Unit) { worker.run({ makePlaylist(app, "Made for you") }, failed) { open(it.id); app.music.play(app.library.songs(it.songs)) } }
+    Waiting("Making your playlist. This takes about a minute.")
+}
