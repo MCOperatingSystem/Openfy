@@ -24,8 +24,9 @@ class PhoneEar(private val app: App) : Ear {
     fun hear(song: Song): FloatArray? {
         val start = System.currentTimeMillis()
         var thinking = 0L
+        var reading = ""
         val scores = ArrayList<FloatArray>()
-        Decoder(app.sound.factory(256L shl 10), song.id).use { decoder ->
+        Decoder(app.sound.factory(128L shl 10), song.id).use { decoder ->
             for (part in listOf(0.2, 0.45, 0.7)) {
                 val samples = Resampler(6 * Sounds.RATE)
                 decoder.decode((song.seconds * part * 1e6).toLong(), 6_000_000) { pcm, n, rate, channels, _ -> samples.add(pcm, n, rate, channels) }
@@ -37,8 +38,9 @@ class PhoneEar(private val app: App) : Ear {
                     scores.add(out[0])
                 }
             }
+            reading = decoder.reading
         }
-        Log.i("Openfy", "Listened to ${song.id} in ${System.currentTimeMillis() - start} ms (${thinking / 1_000_000} ms of them thinking)")
+        Log.i("Openfy", "Listened to ${song.id} in ${System.currentTimeMillis() - start} ms (${thinking / 1_000_000} ms thinking, $reading)")
         return if (scores.isEmpty()) null else Sounds.of(scores)
     }
 }

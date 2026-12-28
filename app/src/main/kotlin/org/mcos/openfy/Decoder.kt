@@ -17,6 +17,8 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
     private val bytes = Bytes(id)
     private val extractor = MediaExtractor()
     private val format: MediaFormat
+    /** How long reading took and how much it was, for the log. */
+    val reading: String get() = "${bytes.waited / 1_000_000} ms for ${bytes.got / 1024} KB in ${bytes.opened} pieces"
 
     init {
         try {
@@ -105,6 +107,9 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
         private var open: DataSource? = null
         private var at = -1L
         private var size = -1L
+        var waited = 0L; private set
+        var got = 0L; private set
+        var opened = 0; private set
         /** (Android only sees "the file ends here": the reason is kept) */
         @Volatile var failure: IOException? = null
 
@@ -147,11 +152,13 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
         }
 
         private fun block(number: Long): ByteArray {
+            val before = System.nanoTime()
             val from = number * BLOCK
             if (from != at || open == null) {
                 shut()
                 open = factory.createDataSource().also { it.open(DataSpec(uri, from, size - from)) }
                 at = from
+                opened++
             }
             val out = ByteArray(minOf(BLOCK, size - from).toInt())
             var n = 0
@@ -161,6 +168,8 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
                 n += r
             }
             at += n
+            got += n
+            waited += System.nanoTime() - before
             return out
         }
 
