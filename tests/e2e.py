@@ -155,6 +155,7 @@ def main():
     until("the playlist plays", playing)
     shot("4-playlist")
     heard = [s for s in library()["songs"] if s["sound"]]
+    print(adb("logcat", "-d", "-s", "Openfy").decode(errors="replace")[-1500:], flush=True)
     print(f"the DJ listened to {len(heard)} songs", flush=True)
     assert len(heard) >= 15
 

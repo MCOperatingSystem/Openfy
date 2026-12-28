@@ -52,9 +52,13 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
             while (true) {
                 if (System.nanoTime() - moved > 30e9) throw IOException("The phone's decoder is stuck")
                 if (Thread.interrupted()) throw InterruptedException()
-                if (!fed) {
-                    val i = codec.dequeueInputBuffer(10_000)
-                    if (i >= 0) {
+                // (feed all it takes before waiting: waiting for every little piece makes old phones very slow)
+                var gave = false
+                while (!fed) {
+                    val i = codec.dequeueInputBuffer(0)
+                    if (i < 0) break
+                    gave = true
+                    run {
                         val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
                         bytes.failure?.let { throw it }
                         if (n < 0 || extractor.sampleTime > stop) {
@@ -67,7 +71,7 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
                         }
                     }
                 }
-                val o = codec.dequeueOutputBuffer(info, 10_000)
+                val o = codec.dequeueOutputBuffer(info, if (gave) 0 else 5_000)
                 if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     rate = codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     channels = codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
