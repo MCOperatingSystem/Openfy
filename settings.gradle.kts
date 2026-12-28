@@ -31,5 +31,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "openfy"
+if (coreOnly) rootProject.buildFileName = "core-only.gradle.kts"
 include(":core", ":youtube")
 if (!coreOnly) include(":app")

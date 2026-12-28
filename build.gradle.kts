@@ -1,1 +1,7 @@
-// (plugin versions are in settings.gradle.kts)
+// (plugin versions are in settings.gradle.kts; with -PcoreOnly, core-only.gradle.kts is used instead)
+plugins {
+    id("org.jetbrains.kotlin.jvm") apply false
+    id("com.android.application") apply false
+    id("org.jetbrains.kotlin.android") apply false
+    id("org.jetbrains.kotlin.plugin.compose") apply false
+}

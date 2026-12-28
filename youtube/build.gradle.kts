@@ -13,7 +13,7 @@ kotlin {
 
 dependencies {
     api(project(":core"))
-    implementation("com.github.TeamNewPipe.NewPipeExtractor:extractor:v0.27.2")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.2")
     testImplementation("junit:junit:4.13.2")
 }
 
