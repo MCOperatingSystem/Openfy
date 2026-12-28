@@ -43,6 +43,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -194,7 +195,8 @@ private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: 
                 Text("Listen ahead on mobile data")
                 Text("The DJ picks better when it listens to bits of songs first. On Wi-Fi it always does.", color = muted, style = MaterialTheme.typography.bodyMedium)
             }
-            Switch(ahead, { ahead = it; app.listenOnMobileData = it }, Modifier.padding(start = 12.dp))
+            Switch(ahead, { ahead = it; app.listenOnMobileData = it }, Modifier.padding(start = 12.dp),
+                colors = SwitchDefaults.colors(uncheckedThumbColor = muted, uncheckedBorderColor = muted))
         }
         if ((learned?.songs ?: 0) > 0) TextButton({ forget = true }, Modifier.padding(horizontal = 4.dp)) { Text("Start the DJ over") }
     }
