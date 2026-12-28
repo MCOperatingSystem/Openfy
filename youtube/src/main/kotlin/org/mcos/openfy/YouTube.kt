@@ -30,7 +30,14 @@ class YouTube : Source {
         NewPipe.init(Web, Localization("en", "GB"), ContentCountry(here.country.ifEmpty { "US" }))
     }
 
-    override fun search(words: String): List<Song> = find(words, Filter.MUSIC_SONGS).filterIsInstance<StreamInfoItem>().mapNotNull(::song)
+    /** (YouTube Music now and then answers with nothing: ask again, then ask the normal YouTube) */
+    override fun search(words: String): List<Song> {
+        for (where in listOf(Filter.MUSIC_SONGS, Filter.MUSIC_SONGS, Filter.VIDEOS)) {
+            val songs = find(words, where).filterIsInstance<StreamInfoItem>().mapNotNull(::song)
+            if (songs.isNotEmpty()) return songs
+        }
+        return emptyList()
+    }
 
     /** (YouTube Music's own artist search is unfinished in NewPipe Extractor: the artists of the songs it finds instead) */
     override fun creators(words: String): List<String> {

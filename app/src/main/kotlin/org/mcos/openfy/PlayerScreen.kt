@@ -58,7 +58,7 @@ fun PlayerScreen(close: () -> Unit) {
             Text(song.title, Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(song.artist, Modifier.padding(horizontal = 24.dp), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            music.whys[song.id]?.let { Text(it, Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            (if (music.waiting) "The DJ is choosing the next song…" else music.whys[song.id])?.let { Text(it, Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         item { Position(music, song) }
         item {
