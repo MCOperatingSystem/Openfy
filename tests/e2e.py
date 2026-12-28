@@ -43,11 +43,22 @@ def screen():
     raw = adb("exec-out", "cat", "/sdcard/ui.xml", ok=False)
     adb("shell", "rm", "-f", "/sdcard/ui.xml", ok=False)
     try:
-        nodes = ET.fromstring(raw).iter("node")
+        root = ET.fromstring(raw)
     except ET.ParseError:
         return []
-    return [(words, tuple(map(int, re.findall(r"-?\d+", n.get("bounds"))))) for n in nodes
-            for words in (n.get("text"), n.get("content-desc")) if words]
+    found = []
+
+    def walk(node, around):
+        at = tuple(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+        # (Android 11 says that some texts are nowhere, such as those of the tabs: they're in the button around them)
+        if len(at) != 4 or at[2] <= at[0] or at[3] <= at[1]:
+            at = around
+        found.extend((words, at) for words in (node.get("text"), node.get("content-desc")) if words)
+        for child in node:
+            walk(child, at)
+
+    walk(root, (0, 0, 0, 0))
+    return found
 
 
 def crashed():
@@ -92,8 +103,6 @@ def go(button, there):
             return see(there, timeout=15)
         except AssertionError as e:
             print(f"{button} at {see(button)} did nothing: {str(e)[:200]}", flush=True)
-            windows = adb("shell", "dumpsys", "window", "windows").decode(errors="replace")
-            print("\n".join(l.strip()[:300] for l in windows.splitlines() if re.search(r"Window #|touchable|isOnScreen|mHasSurface|CurrentFocus", l))[:3500], flush=True)
     raise AssertionError(f"{button} doesn't lead to {there}")
 
 
