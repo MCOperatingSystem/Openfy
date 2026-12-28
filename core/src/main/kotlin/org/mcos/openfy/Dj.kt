@@ -137,10 +137,10 @@ class Dj(private val library: Library, private val source: Source, private val e
     /** Listens to the songs that weren't heard yet, several at once. Gives back the ones that couldn't be heard. */
     private fun listen(songs: List<Song>): Set<String> {
         val new = songs.filter { it.id !in deaf && library.sound(it.id) == null }
-        ears.invokeAll(new.map { song -> Callable { song to try { ear.listen(song) } catch (e: Exception) { null } } }).forEach {
-            val (song, sound) = it.get()
-            if (sound == null) deaf += song.id else library.heard(song, sound)
-        }
+        val heard = ears.invokeAll(new.map { song -> Callable { song to try { ear.listen(song) } catch (e: Exception) { null } } }).map { it.get() }
+        deaf += heard.filter { it.second == null }.map { it.first.id }
+        val sounds = heard.mapNotNull { (song, sound) -> sound?.let { song to it } }
+        if (sounds.isNotEmpty()) library.heard(sounds)
         return songs.map { it.id }.filterTo(HashSet()) { library.sound(it) == null }
     }
 

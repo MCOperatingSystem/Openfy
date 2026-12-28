@@ -84,6 +84,17 @@ def tap(*words, **kw):
     touch(see(*words, **kw))
 
 
+def go(button, there):
+    """Presses a button that leads to another screen (again, like a person, when a slow emulator missed it)."""
+    for _ in range(3):
+        tap(button)
+        try:
+            return see(there, timeout=15)
+        except AssertionError as e:
+            print(f"{button} did nothing: {e}", flush=True)
+    raise AssertionError(f"{button} doesn't lead to {there}")
+
+
 def library():
     raw = adb("exec-out", "run-as", APP, "cat", "files/library.json", ok=False)
     try:
@@ -160,7 +171,7 @@ def main():
     assert len(heard) >= 15
 
     print("The DJ: skipping, finishing", flush=True)
-    tap("Home")
+    go("Home", "Start the DJ")
     tap("Start the DJ")
     see("Up next")
     until("the DJ plays", playing)
@@ -192,7 +203,7 @@ def main():
 
     print("Search, heart and MP3", flush=True)
     tap("Close the player")
-    tap("Search")
+    go("Search", "Songs or artists")
     tap("Songs or artists")
     adb("shell", "input", "text", "Jazz%ssong%s12")
     adb("shell", "input", "keyevent", "66")
@@ -215,8 +226,7 @@ def main():
     server.shutdown()
     server.server_close()
     adb("shell", "am", "start", "-W", "-n", f"{APP}/org.mcos.openfy.MainActivity")
-    tap("Library")
-    see("Made for you")
+    go("Library", "Made for you")
     shot("7-library")
     tap("Downloads")
     tap("Jazz song 12")
@@ -231,7 +241,7 @@ def real():
     adb("install", "-r", "-g", next(p for p in glob.glob(os.path.join(APKS, "openfy-*.apk")) if "test" not in p))
     adb("shell", "am", "start", "-W", "-n", f"{app}/.MainActivity")
     see("Start the DJ")
-    tap("Search")
+    go("Search", "Songs or artists")
     tap("Songs or artists")
     adb("shell", "input", "text", "daft%spunk%sone%smore%stime")
     adb("shell", "input", "keyevent", "66")

@@ -52,7 +52,8 @@ class Library(private val file: File, private val now: () -> Long = System::curr
         keep(song)
         events.add(Event(song.id, what, value, now()))
     }
-    fun heard(song: Song, sound: FloatArray) = change { keep(song); sounds[song.id] = sound }
+    fun heard(song: Song, sound: FloatArray) = heard(listOf(song to sound))
+    fun heard(all: List<Pair<Song, FloatArray>>) = change { for ((song, sound) in all) { keep(song); sounds[song.id] = sound } }
     fun chooseCreators(names: List<String>) = change { creatorNames = names.distinct() }
     fun downloaded(song: Song, where: String?) = change { keep(song); if (where == null) files.remove(song.id) else files[song.id] = where }
 
