@@ -181,11 +181,10 @@ def main():
     assert len(made["songs"]) == 25, made
     until("the playlist plays", playing)
     shot("4-playlist")
-    heard = [s for s in library()["songs"] if s["sound"]]
+    # (the songs of the quiz; on Wi-Fi more, and slow emulators are still busy with them now)
+    heard = until("the DJ listened to the quiz's songs", lambda: (h := [s for s in library()["songs"] if s["sound"]]) and len(h) >= 8 and h, timeout=300)
     print(adb("logcat", "-d", "-s", "Openfy").decode(errors="replace")[-1500:], flush=True)
     print(f"the DJ listened to {len(heard)} songs", flush=True)
-    # (the songs of the quiz; how many more it manages depends on how fast the emulator is)
-    assert len(heard) >= 8
 
     print("The DJ: skipping, finishing", flush=True)
     go("Home", "Start the DJ")
