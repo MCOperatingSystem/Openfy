@@ -20,6 +20,11 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
     /** How long reading took and how much it was, for the log. */
     val reading: String get() = "${bytes.waited / 1_000_000} ms for ${bytes.got / 1024} KB in ${bytes.opened} pieces"
 
+    private var starting = 0L
+    private var turns = 0
+    private var pieces = 0
+    val steps: String get() = "${starting / 1_000_000} ms starting the decoder, $pieces pieces in $turns turns"
+
     init {
         try {
             extractor.setDataSource(bytes)
@@ -39,10 +44,12 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
      * the time in the song.
      */
     fun decode(start: Long = 0, length: Long = Long.MAX_VALUE, sound: (ShortArray, Int, Int, Int, Long) -> Unit) {
+        val begin = System.nanoTime()
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         try {
             codec.configure(format, null, null, 0)
             codec.start()
+            starting += System.nanoTime() - begin
             extractor.seekTo(start, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             val info = MediaCodec.BufferInfo()
             var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -71,6 +78,7 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
                         moved = System.nanoTime()
                     }
                 }
+                turns++
                 val o = codec.dequeueOutputBuffer(info, if (gave) 0 else 5_000)
                 if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     rate = codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -78,6 +86,7 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
                     val kind = if (codec.outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) codec.outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
                     if (kind != AudioFormat.ENCODING_PCM_16BIT) throw IOException("This phone gives sound in an unknown form ($kind)")
                 } else if (o >= 0) {
+                    pieces++
                     val n = info.size / 2
                     if (n > 0) {
                         if (samples.size < n) samples = ShortArray(n)

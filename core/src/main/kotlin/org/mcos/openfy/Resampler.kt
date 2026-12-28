@@ -6,29 +6,35 @@ class Resampler(most: Int) {
     val out = FloatArray(most)
     var count = 0
         private set
-    private var sum = 0.0
-    private var filled = 0.0
+    private var sum = 0f
+    private var room = 0f  // how much of the next sample is still empty, in old samples
 
     /** [n] samples (all channels counted). Each new sample is the average of the old ones it covers. */
     fun add(pcm: ShortArray, n: Int, rate: Int, channels: Int) {
-        val step = rate.toDouble() / Sounds.RATE
-        for (f in 0 until n / channels) {
-            if (count == out.size) return
-            var s = 0
-            for (c in 0 until channels) s += pcm[f * channels + c]
-            val x = s / (channels * 32768.0)
-            var left = 1.0
-            while (left > 0 && count < out.size) {
-                val take = minOf(left, step - filled)
-                sum += x * take
-                filled += take
-                left -= take
-                if (filled >= step - 1e-9) {
-                    out[count++] = (sum / step).toFloat()
-                    sum = 0.0
-                    filled = 0.0
-                }
+        // (this runs a million times for a song: everything it touches is a local variable)
+        val out = out
+        val step = rate.toFloat() / Sounds.RATE
+        val scale = 1f / (channels * 32768f * step)
+        var count = count
+        var sum = sum
+        var room = if (room <= 0f) step else room
+        var i = 0
+        while (i + channels <= n && count < out.size) {
+            var x = pcm[i].toInt()
+            for (c in 1 until channels) x += pcm[i + c]
+            i += channels
+            var left = 1f
+            while (left >= room && count < out.size) {
+                out[count++] = (sum + x * room) * scale
+                left -= room
+                sum = 0f
+                room = step
             }
+            sum += x * left
+            room -= left
         }
+        this.count = count
+        this.sum = sum
+        this.room = room
     }
 }
