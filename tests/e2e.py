@@ -209,10 +209,15 @@ def main():
 
     print("With the screen off, and an address that stopped working", flush=True)
     pretend.EXPIRED.update(pretend.GIVEN)
-    adb("shell", "input", "keyevent", "223")
-    time.sleep(3)
-    # (a real key press: Android 11's "cmd media_session dispatch" leaves out who sends it, which no headphones do)
-    adb("shell", "input", "keyevent", "87")
+    if int(adb("shell", "getprop", "ro.build.version.sdk")) <= 30:
+        # (Android 11's "cmd media_session dispatch" leaves out who sends it, which no headphones do, and
+        # typed keys only arrive with the screen on)
+        adb("shell", "input", "keyevent", "87")
+        adb("shell", "input", "keyevent", "223")
+    else:
+        adb("shell", "input", "keyevent", "223")
+        time.sleep(3)
+        adb("shell", "cmd", "media_session", "dispatch", "next")
     until("headphone buttons work", lambda: len(happened("SKIPPED")) == 2)
     time.sleep(8)
     assert playing(), "The music stopped with the screen off"
