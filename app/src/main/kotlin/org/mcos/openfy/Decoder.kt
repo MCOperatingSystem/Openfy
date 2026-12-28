@@ -58,17 +58,15 @@ class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseab
                     val i = codec.dequeueInputBuffer(0)
                     if (i < 0) break
                     gave = true
-                    run {
-                        val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
-                        bytes.failure?.let { throw it }
-                        if (n < 0 || extractor.sampleTime > stop) {
-                            codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            fed = true
-                        } else {
-                            codec.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
-                            extractor.advance()
-                            moved = System.nanoTime()
-                        }
+                    val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
+                    bytes.failure?.let { throw it }
+                    if (n < 0 || extractor.sampleTime > stop) {
+                        codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        fed = true
+                    } else {
+                        codec.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
+                        extractor.advance()
+                        moved = System.nanoTime()
                     }
                 }
                 val o = codec.dequeueOutputBuffer(info, if (gave) 0 else 5_000)
