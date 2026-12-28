@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.mcos.openfy
+
+/** One song. [genre] is the genre it was found under, when that's known (a Genres name). */
+data class Song(val id: String, val title: String, val artist: String, val seconds: Int, val cover: String, val genre: String? = null) {
+    /** The same song uploaded twice (video and audio only) has the same key. */
+    val key: String = simple(title.replace(BRACKETS, " ")) + "|" + simple(artist)
+
+    /** Whether the DJ may pick it: hour-long mixes, whole albums and shorts are not songs. */
+    val pickable: Boolean get() = seconds in 60..600 && NOT_A_SONG.none { it in title.lowercase() }
+
+    private companion object {
+        val BRACKETS = Regex("[(\\[].*?[)\\]]")
+        val NOT_A_SONG = listOf("full album", "playlist", "#short", "compilation", "greatest hits", "nonstop", "non-stop", "megamix")
+        fun simple(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    }
+}
+
+/** Where music comes from. Every call asks the internet, so never call it on the screen's thread. */
+interface Source {
+    fun search(words: String): List<Song>
+    fun creators(words: String): List<String>
+    fun byCreator(name: String): List<Song>
+    /** Songs that go well with this one. */
+    fun similar(song: Song): List<Song>
+    fun genre(genre: Genre): List<Song>
+    /** The web address of a song's sound right now (it stops working after some hours). */
+    fun audio(id: String): String
+}
+
+/** Hears a song: how much of each of [Sounds.NAMES] is in it, or null when it couldn't listen. */
+fun interface Ear {
+    fun listen(song: Song): FloatArray?
+}
+
+/** [words]: what to search for. [sound]: the name the listening AI has for it, when it has one. */
+data class Genre(val name: String, val words: String, val sound: String? = name)
+
+object Genres {
+    /** In an order where neighbours sound very different, so that the first few of the quiz cover a lot. */
+    val ALL = listOf(
+        Genre("Pop", "pop hits", "Pop music"),
+        Genre("Heavy metal", "heavy metal"),
+        Genre("Jazz", "jazz classics"),
+        Genre("Hip hop", "hip hop hits", "Hip hop music"),
+        Genre("Classical", "classical music", "Classical music"),
+        Genre("House", "house music", "House music"),
+        Genre("Country", "country hits"),
+        Genre("Drum and bass", "drum and bass"),
+        Genre("Reggae", "reggae classics"),
+        Genre("Rock", "rock classics", "Rock music"),
+        Genre("R&B", "r&b hits", "Rhythm and blues"),
+        Genre("Ambient", "ambient music", "Ambient music"),
+        Genre("Latin", "latin hits", "Music of Latin America"),
+        Genre("Techno", "techno"),
+        Genre("Soundtrack", "movie soundtrack", "Soundtrack music"),
+        Genre("Punk", "punk rock", "Punk rock"),
+        Genre("K-pop", "k-pop hits", null),
+        Genre("Blues", "blues classics"),
+        Genre("Funk", "funk classics"),
+        Genre("Lo-fi", "lofi hip hop songs", null),
+        Genre("Folk", "folk songs", "Folk music"),
+        Genre("Dubstep", "dubstep"),
+        Genre("Soul", "soul classics", "Soul music"),
+        Genre("Indie", "indie hits", "Independent music"),
+        Genre("Afrobeats", "afrobeats hits", "Afrobeat"),
+        Genre("Trance", "trance classics", "Trance music"),
+        Genre("Disco", "disco classics"),
+        Genre("Video games", "video game music", "Video game music"),
+    )
+    private val byName = ALL.associateBy { it.name }
+    operator fun get(name: String?): Genre? = byName[name]
+}

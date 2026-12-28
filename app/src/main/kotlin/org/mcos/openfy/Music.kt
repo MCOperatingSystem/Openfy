@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.mcos.openfy
+
+import android.net.Uri
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * What's playing. Notices which songs are finished and skipped, tells the DJ, and lets the DJ put
+ * the next songs in the queue. Only used on the main thread.
+ */
+class Music(private val app: App) : Player.Listener {
+    val player: ExoPlayer = ExoPlayer.Builder(app)
+        // ("content:" is a downloaded song, anything else goes through the cache)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, app.sound.factory())))
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .build()
+
+    /** For the screens. */
+    var queue by mutableStateOf(listOf<Song>()); private set
+    var index by mutableIntStateOf(0); private set
+    var playing by mutableStateOf(false); private set
+    var loading by mutableStateOf(false); private set
+    /** The DJ is choosing and there is nothing to play yet. */
+    var choosing by mutableStateOf(false); private set
+    var quiz by mutableStateOf(false); private set
+    /** Why the DJ chose a song, by its id. */
+    var whys by mutableStateOf(mapOf<String, String>()); private set
+    val song: Song? get() = queue.getOrNull(index)
+
+    private val writing = Dispatchers.IO.limitedParallelism(1)
+    private val thinking = Dispatchers.IO.limitedParallelism(1)
+    private val hearing = Dispatchers.IO.limitedParallelism(1)
+    private val songs = HashMap<String, Song>()
+    private var filling: Job? = null
+    private var quiet = false  // moving on without the person having skipped
+    private var failures = 0
+
+    init { player.addListener(this) }
+
+    private fun item(song: Song): MediaItem {
+        songs[song.id] = song
+        return MediaItem.Builder().setMediaId(song.id)
+            .setUri(app.library.downloads()[song.id]?.let(Uri::parse) ?: songUri(song.id))
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist).setArtworkUri(Uri.parse(song.cover)).build())
+            .build()
+    }
+
+    /** Plays these songs from [at] on; the DJ goes on after them. */
+    fun play(list: List<Song>, at: Int = 0) {
+        if (list.isEmpty()) return
+        begin(quiz = false)
+        player.setMediaItems(list.map(::item), at, 0)
+        player.prepare()
+        player.play()
+        fill()
+    }
+
+    fun startDj() {
+        begin(quiz = false)
+        player.clearMediaItems()
+        choosing = true
+        player.playWhenReady = true
+        fill()
+    }
+
+    /** A song to rate, from its middle (beginnings say little). */
+    fun preview(song: Song) {
+        begin(quiz = true)
+        player.setMediaItem(item(song), song.seconds * 300L)
+        player.prepare()
+        player.play()
+    }
+
+    fun endQuiz() {
+        if (!quiz) return
+        quiz = false
+        player.stop()
+        player.clearMediaItems()
+    }
+
+    private fun begin(quiz: Boolean) {
+        filling?.cancel()
+        filling = null
+        choosing = false
+        failures = 0
+        this.quiz = quiz
+    }
+
+    fun toggle() {
+        if (player.isPlaying) return player.pause()
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        failures = 0
+        player.play()
+        fill()
+    }
+    fun next() {
+        if (player.hasNextMediaItem()) player.seekToNextMediaItem() else fill(because = true)
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
+    }
+    fun previous() = player.seekToPrevious()
+    fun jump(to: Int) { player.seekTo(to, 0); if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play() }
+    fun seek(ms: Long) = player.seekTo(ms)
+    fun removeAt(at: Int) { if (at in 0 until player.mediaItemCount && at != player.currentMediaItemIndex) player.removeMediaItem(at) }
+    fun playNext(song: Song) {
+        if (player.mediaItemCount == 0 || quiz) play(listOf(song))
+        else player.addMediaItem(player.currentMediaItemIndex + 1, item(song))
+    }
+
+    // -- the DJ
+    /** Keeps [AHEAD] songs waiting. [because]: the person is waiting for the next one. */
+    private fun fill(because: Boolean = false) {
+        if (quiz || filling?.isActive == true) return
+        filling = app.scope.launch {
+            try {
+                while (player.mediaItemCount - player.currentMediaItemIndex - (if (player.mediaItemCount == 0) 0 else 1) < AHEAD) {
+                    val have = queue
+                    val pick = withContext(thinking) { app.dj.pick(1, have) }.single()
+                    whys = whys + (pick.song.id to pick.why)
+                    val wasEmpty = player.mediaItemCount == 0
+                    player.addMediaItem(item(pick.song))
+                    choosing = false
+                    if (wasEmpty) { player.prepare(); player.play() }
+                    // everything was played while the DJ was still choosing
+                    else if (player.playbackState == Player.STATE_ENDED && player.playWhenReady) quietly { player.seekToNextMediaItem() }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Openfy", "The DJ found nothing", e)
+                // (with songs still waiting nobody needs to know; the next song tries again)
+                if (choosing || because || player.playbackState == Player.STATE_ENDED) app.say(app.explain(e))
+                choosing = false
+            }
+        }
+    }
+
+    private fun finished(song: Song) = learn(song, What.FINISHED, 1.0)
+    private fun skipped(song: Song, part: Double) = learn(song, What.SKIPPED, part)
+
+    private fun learn(song: Song, what: What, value: Double) {
+        app.scope.launch {
+            withContext(writing) { app.library.happened(song, what, value) }
+            if (what == What.SKIPPED && !quiz) {
+                // the DJ thinks again about what comes after the next song
+                filling?.cancel()
+                filling = null
+                for (i in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 2) {
+                    if (player.getMediaItemAt(i).mediaId in whys) player.removeMediaItem(i)
+                }
+            }
+            fill()
+            // it learns the most from songs it has heard
+            if (app.library.sound(song.id) == null && (what == What.FINISHED || app.mayListenAhead)) listenTo(song)
+        }
+    }
+
+    private suspend fun listenTo(song: Song) = withContext(hearing) {
+        try { app.ear.hear(song)?.let { app.library.heard(song, it) } } catch (e: Exception) { Log.w("Openfy", "Couldn't listen to ${song.id}", e) }
+    }
+
+    private inline fun quietly(what: () -> Unit) { quiet = true; try { what() } finally { quiet = false } }
+
+    // -- the player tells
+    override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+        val song = old.mediaItem?.mediaId?.let { songs[it] }
+        if (quiz || quiet || song == null || old.mediaItemIndex == new.mediaItemIndex) return
+        if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) finished(song)
+        else if (reason == Player.DISCONTINUITY_REASON_SEEK && new.mediaItemIndex == old.mediaItemIndex + 1) {
+            val part = old.positionMs / 1000.0 / song.seconds
+            if (part > 0.9) finished(song) else skipped(song, part)
+        }
+    }
+
+    override fun onPlaybackStateChanged(state: Int) {
+        loading = state == Player.STATE_BUFFERING
+        if (state == Player.STATE_ENDED && !quiz) { song?.let(::finished); fill(because = true) }
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        playing = isPlaying
+        if (isPlaying) failures = 0
+    }
+
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) = read()
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { read(); fill() }
+
+    private fun read() {
+        queue = (0 until player.mediaItemCount).mapNotNull { songs[player.getMediaItemAt(it).mediaId] }
+        index = player.currentMediaItemIndex
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        Log.w("Openfy", "Couldn't play ${song?.id}", error)
+        val now = song ?: return
+        // a download that was deleted with another app: stream it again
+        if (now.id in app.library.downloads() && player.currentMediaItem?.localConfiguration?.uri?.scheme == "content") {
+            app.library.downloaded(now, null)
+            val at = player.currentPosition
+            quietly { player.replaceMediaItem(player.currentMediaItemIndex, item(now)); player.seekTo(at) }
+            return player.prepare()
+        }
+        if (app.offline || quiz || ++failures > 3 || !player.hasNextMediaItem()) return app.say(app.explain(error))
+        // (one song that YouTube doesn't give out is no reason to stop)
+        quietly { player.seekToNextMediaItem() }
+        player.prepare()
+    }
+
+    private companion object { const val AHEAD = 3 }
+}

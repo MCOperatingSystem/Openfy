@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.mcos.openfy
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Asks the real YouTube. YouTube refuses the sound (not the search) to many data centres. */
+class YouTubeTest {
+    private val youtube = YouTube()
+
+    @Test fun search() {
+        val songs = youtube.search("daft punk one more time")
+        println("search: " + songs.take(5))
+        assertTrue(songs.any { "Daft Punk" in it.artist && "One More Time" in it.title && it.pickable })
+    }
+
+    @Test fun creators() {
+        val names = youtube.creators("daft punk")
+        println("creators: $names")
+        assertTrue(names.first() == "Daft Punk")
+        assertTrue(youtube.byCreator("Daft Punk").count { it.pickable } >= 5)
+    }
+
+    @Test fun genres() {
+        val bad = Genres.ALL.filter { g ->
+            val songs = youtube.genre(g)
+            println("${g.name}: ${songs.size} songs, ${songs.count { it.pickable }} pickable, " + songs.take(3).map { "${it.artist}: ${it.title}" })
+            songs.count { it.pickable } < 5
+        }
+        assertTrue("$bad", bad.isEmpty())
+    }
+
+    @Test fun similar() {
+        val songs = youtube.similar(youtube.search("daft punk one more time").first())
+        println("similar: " + songs.map { "${it.artist}: ${it.title}" })
+        assertTrue(songs.count { it.pickable } >= 10)
+    }
+
+    @Test fun sound() {
+        val address = youtube.audio(youtube.search("daft punk one more time").first().id)
+        val c = URL(address).openConnection() as HttpURLConnection
+        c.setRequestProperty("Range", "bytes=0-99999")
+        println("sound: ${c.responseCode} ${c.contentType} ${c.inputStream.readBytes().size}")
+        assertTrue(c.responseCode == 206)
+    }
+}

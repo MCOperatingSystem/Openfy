@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.mcos.openfy
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import java.io.File
+
+class App : Application() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val source: Source by lazy { musicSource() }
+    val sound by lazy { SongSound(this, source) }
+    val ear by lazy { PhoneEar(this) }
+    lateinit var library: Library
+        private set
+    val dj by lazy { Dj(library, source, ear) }
+    val music by lazy { Music(this) }
+
+    /** Goes up with every change of the library: screens that read it again when it does stay right. */
+    var changes by mutableIntStateOf(0)
+        private set
+    /** Short messages for the person. */
+    val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    /** What's being downloaded: song id to how much is done (0 to 1). */
+    var downloading by mutableStateOf(mapOf<String, Float>())
+
+    override fun onCreate() {
+        super.onCreate()
+        library = Library(File(filesDir, "library.json"))
+        library.changed = { scope.launch { changes++ } }
+    }
+
+    fun say(message: String) { messages.tryEmit(message) }
+
+    private val settings by lazy { getSharedPreferences("settings", Context.MODE_PRIVATE) }
+    /** Whether the DJ may listen to songs before choosing them when the internet costs data. */
+    var listenOnMobileData: Boolean
+        get() = settings.getBoolean("listenOnMobileData", false)
+        set(v) = settings.edit().putBoolean("listenOnMobileData", v).apply()
+
+    private val network by lazy { getSystemService(ConnectivityManager::class.java) }
+    val offline: Boolean get() = network.activeNetwork == null
+    val mayListenAhead: Boolean get() = listenOnMobileData || !network.isActiveNetworkMetered
+}
+
+val Context.app: App get() = applicationContext as App
+
+/** What went wrong, in words that help. */
+fun App.explain(e: Throwable?): String = when {
+    offline -> "No internet. Your downloaded songs still play."
+    generateSequence(e) { it.cause }.any { "bot" in it.javaClass.simpleName.lowercase() || "ReCaptcha" in it.javaClass.simpleName } ->
+        "YouTube wants to check that you're not a robot. Turn a VPN off if you use one, or try again later."
+    else -> "YouTube didn't answer. Try again in a moment."
+}

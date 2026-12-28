@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Uses the app like a person, on a running Android (an emulator in CI):
+
+    python3 tests/e2e.py FOLDER_WITH_APKS FOLDER_FOR_PICTURES
+
+The test build (openfy-test.apk) with a pretend YouTube does everything; the release build
+(openfy-N.N.N.apk) is opened and searches the real one."""
+
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pretend  # noqa: E402
+
+APKS, SHOTS = (os.path.abspath(p) for p in sys.argv[1:3])
+APP = "org.mcos.openfy.test"
+
+
+def adb(*args, ok=True):
+    r = subprocess.run(["adb", *args], capture_output=True, timeout=180)
+    if ok and r.returncode:
+        raise AssertionError(f"adb {args}: {r.stderr.decode()} {r.stdout.decode()}")
+    return r.stdout
+
+
+def shot(name):
+    os.makedirs(SHOTS, exist_ok=True)
+    with open(os.path.join(SHOTS, name + ".png"), "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p"))
+
+
+def screen():
+    """[(words, (x1, y1, x2, y2))] of what's on the screen now."""
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", ok=False)
+    raw = adb("exec-out", "cat", "/sdcard/ui.xml", ok=False)
+    adb("shell", "rm", "-f", "/sdcard/ui.xml", ok=False)
+    try:
+        nodes = ET.fromstring(raw).iter("node")
+    except ET.ParseError:
+        return []
+    return [(words, tuple(map(int, re.findall(r"-?\d+", n.get("bounds"))))) for n in nodes
+            for words in (n.get("text"), n.get("content-desc")) if words]
+
+
+def crashed():
+    crash = adb("logcat", "-b", "crash", "-d").decode(errors="replace")
+    if "org.mcos.openfy" in crash:
+        raise AssertionError("Openfy crashed:\n" + crash)
+
+
+def see(*words, timeout=90):
+    """Waits for a text that is (or, with a * at its end, begins with) one of these; returns where it is."""
+    end = time.time() + timeout
+    seen = []
+    while time.time() < end:
+        seen = screen()
+        for w in words:
+            for text, at in seen:
+                a, b = text.lower(), w.lower()
+                if a == b or (b.endswith("*") and a.startswith(b[:-1])):
+                    return at
+        # (Android's own home screen can hang on a slow emulator: wait for it. Openfy hanging still fails)
+        wait = [at for t, at in seen if t == "Wait"]
+        if wait and any(t in ("Pixel Launcher isn't responding", "System UI isn't responding", "Process system isn't responding") for t, _ in seen):
+            touch(wait[0])
+        crashed()
+        time.sleep(0.5)
+    raise AssertionError(f"Never saw {words}. On the screen: {[t for t, _ in seen]}")
+
+
+def touch(at):
+    adb("shell", "input", "tap", str((at[0] + at[2]) // 2), str((at[1] + at[3]) // 2))
+
+
+def tap(*words, **kw):
+    touch(see(*words, **kw))
+
+
+def library():
+    raw = adb("exec-out", "run-as", APP, "cat", "files/library.json", ok=False)
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return {"events": [], "songs": [], "playlists": [], "downloads": {}}
+
+
+def until(what, check, timeout=90):
+    end = time.time() + timeout
+    while time.time() < end:
+        got = check()
+        if got:
+            return got
+        crashed()
+        time.sleep(1)
+    raise AssertionError(f"Never happened: {what}. Library: {json.dumps(library())[:1500]}")
+
+
+def happened(kind):
+    return [e for e in library()["events"] if e[1] == kind]
+
+
+def playing():
+    """Whether Android says that Openfy's music is on."""
+    out = adb("shell", "dumpsys", "media_session").decode(errors="replace")
+    part = out[out.find(APP):] if APP in out else ""
+    return re.search(r"state=PlaybackState \{state=(PLAYING\(3\)|3)", part) is not None
+
+
+def main():
+    server = pretend.serve()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    adb("logcat", "-c", ok=False)
+    adb("install", "-r", "-g", os.path.join(APKS, "openfy-test.apk"))
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/org.mcos.openfy.MainActivity")
+    see("Start the DJ")
+    shot("1-home")
+
+    print("The quiz: a creator, then ratings (loves techno and blues)", flush=True)
+    tap("Find my taste")
+    tap("Type a name")
+    adb("shell", "input", "text", "Blues")
+    tap("Blues artist 0")
+    see("Remove Blues artist 0", "You like:")
+    shot("2-creators")
+    adb("shell", "input", "keyevent", "4") if any("keyboard" in t.lower() for t, _ in screen()) else None
+    tap("Next")
+    asked = []
+    for n in range(8):
+        see("How much do you like it?")
+        title = next(t for t, _ in screen() if re.fullmatch(r".+ song \d+", t))
+        asked.append(title.split(" song ")[0])
+        if n == 1:
+            until("the song plays", playing)
+            shot("3-rating")
+        tap("9" if asked[-1] in ("Techno", "Blues") else "3")
+        until("the rating is kept", lambda n=n: len(happened("RATED")) == n + 1)
+    print("asked:", asked, flush=True)
+    assert len(set(asked)) >= 7 and "Blues" in asked, asked
+    tap("Make my playlist now")
+    see("Made for you", timeout=240)
+    made = until("a playlist", lambda: library()["playlists"])[0]
+    assert len(made["songs"]) == 25, made
+    until("the playlist plays", playing)
+    shot("4-playlist")
+    heard = [s for s in library()["songs"] if s["sound"]]
+    print(f"the DJ listened to {len(heard)} songs", flush=True)
+    assert len(heard) >= 15
+
+    print("The DJ: skipping, finishing", flush=True)
+    tap("Home")
+    tap("Start the DJ")
+    see("Up next")
+    until("the DJ plays", playing)
+    shot("5-dj")
+    tap("Skip")
+    skipped = until("the skip is noticed", lambda: happened("SKIPPED"))
+    assert len(skipped) == 1 and skipped[0][2] < 0.9, skipped
+    until("it goes on playing", playing)
+    time.sleep(5)
+    # drag the position close to the end and let the song finish
+    x1, y1, x2, y2 = next(at for t, at in screen() if t == "0:00" or re.fullmatch(r"0:\d\d", t))
+    width = int(re.search(r"(\d+)x", adb("shell", "wm", "size").decode())[1])
+    y = y1 - (y2 - y1)
+    adb("shell", "input", "swipe", str(width // 4), str(y), str(int(width * 0.89)), str(y), "600")
+    until("the finished song is noticed", lambda: happened("FINISHED"), timeout=60)
+    assert len(happened("SKIPPED")) == 1
+    until("the next song plays", playing)
+
+    print("With the screen off, and an address that stopped working", flush=True)
+    pretend.EXPIRED.update(pretend.GIVEN)
+    adb("shell", "input", "keyevent", "223")
+    time.sleep(3)
+    adb("shell", "cmd", "media_session", "dispatch", "next", ok=False)
+    until("headphone buttons work", lambda: len(happened("SKIPPED")) == 2)
+    time.sleep(8)
+    assert playing(), "The music stopped with the screen off"
+    adb("shell", "input", "keyevent", "224")
+    adb("shell", "wm", "dismiss-keyguard")
+
+    print("Search, heart and MP3", flush=True)
+    tap("Close the player")
+    tap("Search")
+    tap("Songs or artists")
+    adb("shell", "input", "text", "Jazz%ssong%s12")
+    adb("shell", "input", "keyevent", "66")
+    tap("More for Jazz song 12")
+    tap("Like")
+    until("the heart is kept", lambda: happened("LIKED"))
+    tap("More for Jazz song 12")
+    shot("6-menu")
+    tap("Download as MP3")
+    until("the MP3 is ready", lambda: library()["downloads"], timeout=180)
+    subprocess.run(["adb", "pull", "/sdcard/Music/Openfy/Jazz artist 4 - Jazz song 12.mp3", "/tmp/song.mp3"], check=True)
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", "/tmp/song.mp3"], capture_output=True, check=True).stdout)
+    print(info["format"], flush=True)
+    assert abs(float(info["format"]["duration"]) - pretend.SECONDS) < 1.5
+    assert info["format"]["tags"]["title"] == "Jazz song 12" and info["format"]["tags"]["artist"] == "Jazz artist 4"
+    assert {s["codec_name"] for s in info["streams"]} >= {"mp3", "mjpeg"}
+
+    print("Without internet, and after a restart", flush=True)
+    adb("shell", "am", "force-stop", APP)
+    server.shutdown()
+    server.server_close()
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/org.mcos.openfy.MainActivity")
+    tap("Library")
+    see("Made for you")
+    shot("7-library")
+    tap("Downloads")
+    tap("Jazz song 12")
+    until("the download plays offline", playing)
+    crashed()
+
+
+def real():
+    """The release build and the real YouTube. YouTube may refuse data centres, so only a crash fails."""
+    app = "org.mcos.openfy"
+    adb("shell", "am", "force-stop", APP)
+    adb("install", "-r", "-g", next(p for p in glob.glob(os.path.join(APKS, "openfy-*.apk")) if "test" not in p))
+    adb("shell", "am", "start", "-W", "-n", f"{app}/.MainActivity")
+    see("Start the DJ")
+    tap("Search")
+    tap("Songs or artists")
+    adb("shell", "input", "text", "daft%spunk%sone%smore%stime")
+    adb("shell", "input", "keyevent", "66")
+    try:
+        see("Daft Punk*", timeout=40)
+        shot("8-real-search")
+        tap("One More Time*")
+        time.sleep(15)
+        shot("9-real-playing")
+        out = adb("shell", "dumpsys", "media_session").decode(errors="replace")
+        print("REAL YOUTUBE: found; playing:", re.findall(r"state=PlaybackState \{state=[^,]+, position=\d+", out), flush=True)
+    except AssertionError as e:
+        shot("8-real-search")
+        print("REAL YOUTUBE:", e, flush=True)
+    crashed()
+    print(adb("logcat", "-d", "-s", "Openfy").decode(errors="replace")[-3000:], flush=True)
+
+
+try:
+    main()
+    real()
+except BaseException:
+    shot("failed")
+    print(adb("logcat", "-d", "-s", "Openfy", "AndroidRuntime", "ExoPlayerImplInternal").decode(errors="replace")[-6000:], flush=True)
+    raise
+print("Everything works")

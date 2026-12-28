@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.mcos.openfy
+
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaDataSource
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import androidx.media3.common.C
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import java.io.IOException
+import java.nio.ByteOrder
+
+/** Turns the sound of a song into plain samples, all of it or a part. */
+class Decoder(private val factory: DataSource.Factory, id: String) : AutoCloseable {
+    private val bytes = Bytes(id)
+    private val extractor = MediaExtractor()
+    private val format: MediaFormat
+
+    init {
+        try {
+            extractor.setDataSource(bytes)
+            val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
+                ?: throw IOException("There is no sound in this song")
+            extractor.selectTrack(track)
+            format = extractor.getTrackFormat(track)
+        } catch (e: Exception) {
+            close()
+            throw e
+        }
+    }
+
+    /**
+     * Decodes [length] microseconds from [start] on (to the end without a length). [sound] gets the
+     * samples of all channels one after the other, how many there are, the rate, the channels and
+     * the time in the song.
+     */
+    fun decode(start: Long = 0, length: Long = Long.MAX_VALUE, sound: (ShortArray, Int, Int, Int, Long) -> Unit) {
+        val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+        try {
+            codec.configure(format, null, null, 0)
+            codec.start()
+            extractor.seekTo(start, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            val info = MediaCodec.BufferInfo()
+            var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var samples = ShortArray(0)
+            var fed = false
+            val stop = if (length == Long.MAX_VALUE) length else start + length
+            while (true) {
+                if (Thread.interrupted()) throw InterruptedException()
+                if (!fed) {
+                    val i = codec.dequeueInputBuffer(10_000)
+                    if (i >= 0) {
+                        val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
+                        bytes.failure?.let { throw it }
+                        if (n < 0 || extractor.sampleTime > stop) {
+                            codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            fed = true
+                        } else {
+                            codec.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val o = codec.dequeueOutputBuffer(info, 10_000)
+                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    rate = codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    channels = codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    val kind = if (codec.outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) codec.outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
+                    if (kind != AudioFormat.ENCODING_PCM_16BIT) throw IOException("This phone gives sound in an unknown form ($kind)")
+                } else if (o >= 0) {
+                    val n = info.size / 2
+                    if (n > 0) {
+                        if (samples.size < n) samples = ShortArray(n)
+                        val b = codec.getOutputBuffer(o)!!
+                        b.position(info.offset)
+                        b.order(ByteOrder.nativeOrder()).asShortBuffer().get(samples, 0, n)
+                    }
+                    codec.releaseOutputBuffer(o, false)
+                    if (n > 0) sound(samples, n, rate, channels, info.presentationTimeUs)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                }
+            }
+        } finally {
+            codec.release()
+        }
+    }
+
+    override fun close() {
+        extractor.release()
+        bytes.close()
+    }
+
+    /** Lets Android's own reader of music files read through the cache and the internet. */
+    private inner class Bytes(id: String) : MediaDataSource() {
+        private val uri = songUri(id)
+        private var open: DataSource? = null
+        private var at = -1L
+        private var size = -1L
+        /** (Android only sees "the file ends here": the reason is kept) */
+        @Volatile var failure: IOException? = null
+
+        @Synchronized
+        override fun getSize(): Long {
+            if (size < 0) {
+                shut()
+                val s = factory.createDataSource()
+                open = s
+                size = s.open(DataSpec(uri))
+                at = 0
+                if (size == C.LENGTH_UNSET.toLong()) throw IOException("YouTube didn't say how long the song is")
+            }
+            return size
+        }
+
+        @Synchronized
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, count: Int): Int {
+            try {
+                if (position >= getSize()) return -1
+                if (count == 0) return 0
+                if (position != at || open == null) {
+                    shut()
+                    open = factory.createDataSource().also { it.open(DataSpec(uri, position, size - position)) }
+                    at = position
+                }
+                var n = 0
+                while (n < count) {
+                    val r = open!!.read(buffer, offset + n, count - n)
+                    if (r == C.RESULT_END_OF_INPUT) break
+                    n += r
+                }
+                at += n
+                return if (n == 0) -1 else n
+            } catch (e: IOException) {
+                failure = e
+                throw e
+            }
+        }
+
+        private fun shut() { try { open?.close() } catch (_: IOException) {}; open = null; at = -1 }
+        @Synchronized override fun close() = shut()
+    }
+}

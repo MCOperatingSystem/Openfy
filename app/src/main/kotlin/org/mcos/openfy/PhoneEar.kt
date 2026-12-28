@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.mcos.openfy
+
+import org.tensorflow.lite.Interpreter
+import java.io.FileInputStream
+import java.nio.channels.FileChannel
+
+/**
+ * Listens to three moments of a song with YAMNet, a 4 MB AI by Google that runs on the phone and
+ * knows genres, instruments and moods.
+ */
+class PhoneEar(private val app: App) : Ear {
+    private val ai by lazy {
+        val file = app.assets.openFd("yamnet.tflite")
+        val model = FileInputStream(file.fileDescriptor).channel.use { it.map(FileChannel.MapMode.READ_ONLY, file.startOffset, file.declaredLength) }
+        Interpreter(model, Interpreter.Options().setNumThreads(2))
+    }
+
+    /** For choosing what to play: on mobile data only when the person allowed it. */
+    override fun listen(song: Song): FloatArray? = if (app.mayListenAhead) hear(song) else null
+
+    /** For songs that are played anyway (most of what's read is on the phone already then). */
+    @Synchronized
+    fun hear(song: Song): FloatArray? {
+        val scores = ArrayList<FloatArray>()
+        Decoder(app.sound.factory(256L shl 10), song.id).use { decoder ->
+            for (part in listOf(0.2, 0.45, 0.7)) {
+                val samples = Resampler(6 * Sounds.RATE)
+                decoder.decode((song.seconds * part * 1e6).toLong(), 6_000_000) { pcm, n, rate, channels, _ -> samples.add(pcm, n, rate, channels) }
+                for (w in 0 until samples.count / Sounds.WINDOW) {
+                    val out = Array(1) { FloatArray(Sounds.CLASSES) }
+                    ai.run(samples.out.copyOfRange(w * Sounds.WINDOW, (w + 1) * Sounds.WINDOW), out)
+                    scores.add(out[0])
+                }
+            }
+        }
+        return if (scores.isEmpty()) null else Sounds.of(scores)
+    }
+}
