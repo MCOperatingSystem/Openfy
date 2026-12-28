@@ -177,7 +177,7 @@ class Music(private val app: App) : Player.Listener {
     }
 
     private suspend fun listenTo(song: Song) = withContext(hearing) {
-        try { app.ear.hear(song)?.let { app.library.heard(song, it) } } catch (e: Exception) { Log.w("Openfy", "Couldn't listen to ${song.id}", e) }
+        try { app.ear.listen(song)?.let { app.library.heard(song, it) } } catch (e: Exception) { Log.w("Openfy", "Couldn't listen to ${song.id}", e) }
     }
 
     private inline fun quietly(what: () -> Unit) { quiet = true; try { what() } finally { quiet = false } }

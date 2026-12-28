@@ -140,6 +140,21 @@ class DjTest {
         assertTrue("$heard", heard in 1..12)
     }
 
+    @Test fun `on mobile data it doesn't listen ahead, and does again on Wi-Fi`() {
+        val world = World()
+        var wifi = false
+        val ear = object : Ear {
+            override fun listen(song: Song): FloatArray { assertTrue(wifi); return world.listen(song) }
+            override val ahead get() = wifi
+        }
+        val lib = library()
+        val dj = Dj(lib, world, ear, Random(1))
+        assertEquals(25, dj.playlist(25).size)
+        assertEquals(5, dj.pick(5).size)
+        wifi = true
+        assertTrue(dj.pick(5).all { lib.sound(it.song.id) != null })
+    }
+
     @Test fun `finished is neutral, skipped is bad, sooner is worse`() {
         val lib = library()
         val (a, b, c, d) = World().songs

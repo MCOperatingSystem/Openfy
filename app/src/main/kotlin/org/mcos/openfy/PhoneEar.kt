@@ -17,11 +17,10 @@ class PhoneEar(private val app: App) : Ear {
         Interpreter(model, Interpreter.Options().setNumThreads(2))
     }
 
-    /** For choosing what to play: on mobile data only when the person allowed it. */
-    override fun listen(song: Song): FloatArray? = if (app.mayListenAhead) hear(song) else null
+    /** On mobile data only when the person allowed it. */
+    override val ahead: Boolean get() = app.mayListenAhead
 
-    /** For songs that are played anyway (most of what's read is on the phone already then). */
-    fun hear(song: Song): FloatArray? {
+    override fun listen(song: Song): FloatArray? {
         val start = System.currentTimeMillis()
         var thinking = 0L
         var resampling = 0L

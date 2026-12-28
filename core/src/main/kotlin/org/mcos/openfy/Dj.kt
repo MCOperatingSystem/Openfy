@@ -133,7 +133,7 @@ class Dj(private val library: Library, private val source: Source, private val e
         // listen to the most promising ones before choosing
         val best = choices.sortedByDescending(::score).take(LISTEN)
         listen(best.map { it.song }, patience / 3)
-        val heard = best.filter { library.sound(it.song.id) != null }
+        val heard = if (ear.ahead) best.filter { library.sound(it.song.id) != null } else best
         if (heard.isEmpty()) return best.first()
         val wiser = library.taste().imagine(random)
         return heard.maxBy { wiser(it.song) - if (it.song.artist.lowercase() in recentArtists) 1.0 else 0.0 }
@@ -141,6 +141,7 @@ class Dj(private val library: Library, private val source: Source, private val e
 
     /** Listens to the songs that weren't heard yet, several at once, for at most [time] milliseconds. */
     private fun listen(songs: List<Song>, time: Long) {
+        if (!ear.ahead) return
         val new = songs.filter { it.id !in deaf && library.sound(it.id) == null }
         val sounds = ArrayList<Pair<Song, FloatArray>>()
         val all = ears.invokeAll(new.map { song -> Callable { try { ear.listen(song) } catch (e: Exception) { null } } }, time, TimeUnit.MILLISECONDS)

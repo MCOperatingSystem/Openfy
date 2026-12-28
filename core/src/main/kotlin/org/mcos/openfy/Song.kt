@@ -31,6 +31,8 @@ interface Source {
 /** Hears a song: how much of each of [Sounds.NAMES] is in it, or null when it couldn't listen. */
 fun interface Ear {
     fun listen(song: Song): FloatArray?
+    /** Whether it may listen to songs that aren't played yet (it uses the internet). */
+    val ahead: Boolean get() = true
 }
 
 /** [words]: what to search for. [sound]: the name the listening AI has for it, when it has one. */
