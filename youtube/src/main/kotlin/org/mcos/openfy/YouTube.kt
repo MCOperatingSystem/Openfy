@@ -51,12 +51,13 @@ class YouTube : Source {
 
     /** From one of the first few playlists people made of that genre. */
     override fun genre(genre: Genre): List<Song> {
-        val lists = find(genre.words, Filter.MUSIC_PLAYLISTS).filterIsInstance<PlaylistInfoItem>().take(4).shuffled()
-        for (list in lists.take(2)) {
+        val lists = find(genre.words, Filter.MUSIC_PLAYLISTS).filterIsInstance<PlaylistInfoItem>().take(5).shuffled()
+        for (list in lists) {
             val songs = try { PlaylistInfo.getInfo(service, list.url).relatedItems.mapNotNull(::song) } catch (e: Exception) { continue }
             if (songs.count { it.pickable } >= 5) return songs
         }
-        return search(genre.words)
+        // (some genres are mostly hour-long mixes)
+        return search(genre.words).filter { it.pickable }.ifEmpty { search("${genre.name} song") }
     }
 
     override fun audio(id: String): String {
