@@ -61,11 +61,29 @@ class SongRow(private val app: App) : Box({ null }, 12, BorderLayout(12, 0), 6) 
 
 fun App.like(song: Song) = library.happened(song, if (library.isLiked(song.id)) What.UNLIKED else What.LIKED)
 
+/** 1 to 10 to choose from. The DJ of this mood learns it at once. */
+fun rateMenu(app: App, song: Song) = JPopupMenu().also { menu ->
+    val now = app.library.rating(song.id)
+    menu.add(Column(8, Insets(10, 12, 12, 12)).apply {
+        add(label("How much do you like it?"))
+        add(label(song.title, "small", Theme.muted))
+        add(JPanel(java.awt.GridLayout(1, 10, 6, 0)).apply {
+            isOpaque = false
+            for (n in 1..10) add(button("$n", n == now) { menu.isVisible = false; app.library.happened(song, What.RATED, n.toDouble()); app.say("Rated $n of 10") }.apply { putClientProperty("FlatLaf.style", "margin: 6,2,6,2"); preferredSize = Dimension(38, 34) })
+        })
+    })
+}
+
 fun songMenu(app: App, line: Line) = JPopupMenu().apply {
     val song = line.song
     fun choice(text: String, what: () -> Unit) = add(JMenuItem(text).apply { putClientProperty("html.disable", true); name = text; addActionListener { what() } })
     choice("Play next") { app.music.playNext(song) }
     choice(if (app.library.isLiked(song.id)) "Unlike" else "Like") { app.like(song) }
+    choice(app.library.rating(song.id)?.let { "Your rating: $it of 10…" } ?: "Rate from 1 to 10…") {
+        // (after this menu is gone)
+        val at = activeWindow().mousePosition ?: java.awt.Point(activeWindow().width / 2, activeWindow().height / 2)
+        SwingUtilities.invokeLater { rateMenu(app, song).show(activeWindow(), at.x, at.y) }
+    }
     choice("Add to playlist…") { addToPlaylist(app, song) }
     // (the songs of a downloaded playlist come and go with it)
     if (song.id in app.library.downloads()) { if (song.id !in app.library.wanted()) choice("Delete the MP3") { app.downloads.delete(song) } }

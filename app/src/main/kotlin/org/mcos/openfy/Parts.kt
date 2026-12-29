@@ -3,8 +3,11 @@ package org.mcos.openfy
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,9 +20,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -39,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -93,13 +100,21 @@ private fun SongMenu(song: Song, open: Boolean, onRemove: Pair<String, () -> Uni
     val context = LocalContext.current
     val app = context.app
     var adding by remember { mutableStateOf(false) }
+    var rating by remember { mutableStateOf(false) }
     if (adding) AddToPlaylist(song) { adding = false }
+    if (rating) AlertDialog(onDismissRequest = { rating = false }, title = { Text("How much do you like it?") }, text = {
+        Column {
+            Text(song.title, Modifier.padding(bottom = 12.dp), color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Numbers(app.library.rating(song.id)) { rating = false; app.rate(song, it) }
+        }
+    }, confirmButton = { TextButton({ rating = false }) { Text("Cancel") } })
     if (!open) return
     val liked = app.library.isLiked(song.id)
     val saved = song.id in app.library.downloads()
     DropdownMenu(true, close) {
         @Composable fun choice(text: String, what: () -> Unit) = DropdownMenuItem({ Text(text) }, { close(); what() })
         choice(if (liked) "Unlike" else "Like") { app.library.happened(song, if (liked) What.UNLIKED else What.LIKED) }
+        choice(app.library.rating(song.id)?.let { "Your rating: $it of 10" } ?: "Rate from 1 to 10") { rating = true }
         choice("Add to playlist") { adding = true }
         choice("Play next") { app.music.playNext(song) }
         // (the songs of a downloaded playlist come and go with it)
@@ -107,6 +122,23 @@ private fun SongMenu(song: Song, open: Boolean, onRemove: Pair<String, () -> Uni
         else choice("Download as MP3") { DownloadService.download(context, listOf(song)) }
         onRemove?.let { (words, what) -> choice(words, what) }
     }
+}
+
+/** 1 to 10 to choose from; [now] is the one they gave before. */
+@Composable
+fun Numbers(now: Int? = null, rate: (Int) -> Unit) =
+    FlowRow(maxItemsInEachRow = 5, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (n in 1..10) {
+            val modifier = Modifier.weight(1f).semantics { selected = n == now }
+            if (n == now) Button({ rate(n) }, modifier, contentPadding = PaddingValues(0.dp)) { Text("$n") }
+            else FilledTonalButton({ rate(n) }, modifier, contentPadding = PaddingValues(0.dp)) { Text("$n") }
+        }
+    }
+
+/** The DJ of this mood learns it at once. */
+fun App.rate(song: Song, rating: Int) {
+    library.happened(song, What.RATED, rating.toDouble())
+    say("Rated $rating of 10")
 }
 
 @Composable

@@ -4,7 +4,6 @@ package org.mcos.openfy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -139,9 +137,7 @@ private fun Rating(quiz: Quiz, done: () -> Unit) {
             Text(s.artist, color = muted, textAlign = TextAlign.Center)
             if (app.music.loading) Waiting("Loading…") else PlayButton()
             Text("How much do you like it?", Modifier.padding(8.dp))
-            FlowRow(maxItemsInEachRow = 5, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (n in 1..10) FilledTonalButton({ rate(n) }, Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) { Text("$n") }
-            }
+            Numbers { rate(it) }
             TextButton({ rate(null) }) { Text("I can't say") }
         }
         if (quiz.enough) Button(done, Modifier.padding(vertical = 8.dp)) { Text("Make my playlist now") }

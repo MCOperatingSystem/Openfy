@@ -52,6 +52,8 @@ class Library(private val file: File, private val now: () -> Long = System::curr
     @Synchronized fun moods(): List<Mood> = moodList.toList()
     @Synchronized fun downloads(): Map<String, String> = files.toMap()
     @Synchronized fun isLiked(id: String): Boolean = events.lastOrNull { it.song == id && (it.what == What.LIKED || it.what == What.UNLIKED) }?.what == What.LIKED
+    /** The 1 to 10 they gave it last, in this mood. */
+    @Synchronized fun rating(id: String, mood: Long = this.mood): Int? = events.lastOrNull { it.song == id && it.what == What.RATED && it.mood == mood }?.value?.toInt()
     /** Newest first. */
     @Synchronized fun liked(): List<Song> {
         val last = LinkedHashMap<String, What>()
@@ -165,9 +167,9 @@ class Library(private val file: File, private val now: () -> Long = System::curr
     /** The opinions behind the events of a mood, one for each song. */
     @Synchronized fun opinions(mood: Long = this.mood): List<Opinion> {
         val happened = events.filter { it.mood == mood }.groupBy { it.song }
-        // songs the person put in a playlist and didn't skip since
+        // songs the person put in a playlist and didn't skip or rate since
         val chosen = lists.flatMapTo(LinkedHashSet()) { list ->
-            (list.songs - list.byDj).filter { (list.moods[it] ?: 0) == mood }.filter { id -> happened[id]?.none { it.what == What.SKIPPED && it.time > (list.added[id] ?: 0) } ?: true }
+            (list.songs - list.byDj).filter { (list.moods[it] ?: 0) == mood }.filter { id -> happened[id]?.none { (it.what == What.SKIPPED || it.what == What.RATED) && it.time > (list.added[id] ?: 0) } ?: true }
         }
         return (chosen - happened.keys + happened.keys).mapNotNull { id -> songs[id]?.let { opinion(it, happened[id].orEmpty(), id in chosen) } }
     }
@@ -177,10 +179,12 @@ class Library(private val file: File, private val now: () -> Long = System::curr
         var weight = 0.0
         fun count(liked: Double, w: Double) { sum += liked * w; weight += w }
         // (a new rating replaces the older ones, and so does a heart)
-        all.lastOrNull { it.what == What.RATED }?.let { count((it.value - 5.5) / 4.5, 2.0) }
+        val rated = all.indexOfLast { it.what == What.RATED }
+        if (rated >= 0) count((all[rated].value - 5.5) / 4.5, 2.0)
         if (all.lastOrNull { it.what == What.LIKED || it.what == What.UNLIKED }?.what == What.LIKED) count(1.0, 2.0)
         if (chosen) count(0.8, 1.5)
-        for (e in all) when (e.what) {
+        // (a rating says it better than what they did with the song before)
+        for (e in all.drop(rated + 1)) when (e.what) {
             // played to the end: neutral
             What.FINISHED -> count(0.0, 0.5)
             // skipped: not their music, and the sooner the clearer

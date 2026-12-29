@@ -31,6 +31,7 @@ class PlayerBar(private val app: App, showQueue: () -> Unit) : JPanel(GridBagLay
     private val at = label("0:00", "small", Theme.muted)
     private val end = label("0:00", "small", Theme.muted)
     private val place = slider(0, 1000, 0, "Position") { music.song?.let { s -> music.seek(value * 1L * s.seconds) } }
+    private val rate: IconButton = IconButton(Icons.starBorder, "Rate from 1 to 10") { music.song?.let { s -> rateMenu(app, s).let { it.show(this, width / 2 - it.preferredSize.width / 2, -it.preferredSize.height - 16) } } }
     private val list = IconButton(Icons.add, "Add to playlist") { music.song?.let { addToPlaylist(app, it) } }
     private val save = IconButton(Icons.download, "Download as MP3") { music.song?.let { app.downloads.start(listOf(it)) } }
     private val queue = IconButton(Icons.queueMusic, "Up next") { showQueue() }
@@ -52,7 +53,7 @@ class PlayerBar(private val app: App, showQueue: () -> Unit) : JPanel(GridBagLay
         val buttons = JPanel(FlowLayout(FlowLayout.CENTER, 10, 0)).apply { isOpaque = false; add(back); add(play); add(skip) }
         val line = JPanel(BorderLayout(8, 0)).apply { isOpaque = false; add(at, BorderLayout.WEST); add(place, BorderLayout.CENTER); add(end, BorderLayout.EAST) }
         val middle = Column().apply { add(buttons); add(line) }
-        val right = JPanel(FlowLayout(FlowLayout.RIGHT, 2, 0)).apply { isOpaque = false; add(save); add(list); add(queue); add(mute); add(volume) }
+        val right = JPanel(FlowLayout(FlowLayout.RIGHT, 2, 0)).apply { isOpaque = false; add(rate); add(list); add(save); add(queue); add(mute); add(volume) }
         fun put(c: JComponent, x: Int, wide: Double) {
             c.preferredSize = Dimension(10, c.preferredSize.height)
             c.minimumSize = Dimension(10, c.preferredSize.height)
@@ -98,9 +99,13 @@ class PlayerBar(private val app: App, showQueue: () -> Unit) : JPanel(GridBagLay
         like.colour = { if (liked) Theme.accent else Theme.muted }
         like.set(if (liked) Icons.favorite else Icons.favoriteBorder, if (liked) "Unlike" else "Like")
         like.repaint()
+        val rated = song?.let { app.library.rating(it.id) }
+        rate.colour = { if (rated != null) Theme.accent else Theme.muted }
+        rate.set(if (rated != null) Icons.star else Icons.starBorder, if (rated != null) "Your rating: $rated of 10" else "Rate from 1 to 10")
+        rate.repaint()
         val on = music.wanted && (music.playing || music.loading)
         play.set(if (on) Icons.pause else Icons.playArrow, if (on) "Pause" else "Play")
-        for (b in listOf(like, back, skip, list, place)) b.isEnabled = song != null && !(music.quiz && (b === skip || b === back))
+        for (b in listOf(like, rate, back, skip, list, place)) b.isEnabled = song != null && !(music.quiz && (b === skip || b === back || b === rate))
         val part = song?.let { app.downloads.progress[it.id] }
         val saved = song != null && song.id in app.library.downloads()
         save.isEnabled = song != null && part == null && !saved

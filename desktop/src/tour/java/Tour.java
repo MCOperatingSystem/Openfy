@@ -67,6 +67,17 @@ public class Tour {
         until("the DJ's songs", 120, () -> enabled("Skip"));
         press("Like", 10);
         until("the heart", 10, () -> has("Unlike"));
+        // rated while it plays, and again from the list
+        press("Rate from 1 to 10", 10);
+        press("9", 10);
+        until("the rating", 10, () -> has("Your rating: 9 of 10"));
+        press("More for Reggae song 1", 10);
+        press("Your rating: 9 of 10\u2026", 10);
+        until("the numbers", 10, () -> has("8"));
+        sleep(300);
+        picture("2-rate-again");
+        press("8", 10);
+        until("the new rating", 10, () -> has("Your rating: 8 of 10"));
         press("Up next", 10);
         until("the DJ's three songs", 120, () -> rows().size() >= 3);
         sleep(1500);

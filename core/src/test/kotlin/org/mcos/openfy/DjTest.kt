@@ -223,6 +223,31 @@ class DjTest {
         assertEquals(1.0, o[d.id]!!, 1e-9)
     }
 
+    @Test fun `a song can be rated again at any time, and the last rating says it`() {
+        val lib = library()
+        val (a, b) = World().songs
+        val list = lib.newPlaylist("Made for you", listOf(a, b), byDj = true)
+        lib.happened(a, What.SKIPPED, 0.1)
+        assertNull(lib.rating(a.id))
+        lib.happened(a, What.RATED, 9.0)
+        fun liked(id: String) = lib.opinions().single { it.song.id == id }.liked
+        // the skip before it doesn't count any more, one after it does
+        assertEquals(3.5 / 4.5, liked(a.id), 1e-9)
+        lib.happened(a, What.SKIPPED, 0.1)
+        assertTrue(liked(a.id) < 0.5)
+        // a bad rating is stronger than having put it in a playlist before
+        lib.add(list.id, b)
+        assertTrue(liked(b.id) > 0.5)
+        Thread.sleep(3)
+        lib.happened(b, What.RATED, 2.0)
+        assertTrue(liked(b.id) < -0.5)
+        lib.happened(b, What.RATED, 7.0)
+        assertEquals(7, library().rating(b.id))
+        // every mood has ratings of its own
+        lib.chooseMood(lib.newMood("Party").id)
+        assertNull(lib.rating(b.id))
+    }
+
     @Test fun `a song put in a playlist is liked, one the DJ put there isn't`() {
         val lib = library()
         val (a, b, c, d) = World().songs

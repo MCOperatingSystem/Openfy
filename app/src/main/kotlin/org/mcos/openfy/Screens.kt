@@ -4,6 +4,7 @@ package org.mcos.openfy
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -244,15 +247,18 @@ private fun SearchScreen() {
     val app = LocalContext.current.app
     val worker = rememberWorker()
     val keyboard = LocalSoftwareKeyboardController.current
+    val elsewhere = remember { FocusRequester() }
     var words by rememberSaveable { mutableStateOf("") }
     var found by remember { mutableStateOf<List<Song>?>(null) }
     fun search() {
         if (words.isBlank()) return
+        // (somewhere else than the field: with nothing chosen Android chooses the field again, and the keyboard comes back after every menu)
+        elsewhere.requestFocus()
         keyboard?.hide()
         val w = words.trim()
         worker.run({ app.source.search(w) }) { found = it }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().focusRequester(elsewhere).focusable()) {
         OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth().padding(16.dp), singleLine = true, placeholder = { Text("Songs or artists") },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = { if (words.isNotEmpty()) IconButton({ words = "" }) { Icon(Icons.Default.Close, "Clear") } },
