@@ -58,6 +58,11 @@ def screen():
             walk(child, at)
 
     walk(root, (0, 0, 0, 0))
+    # (Android's own home screen can hang on a slow emulator: wait for it. Openfy hanging still fails)
+    wait = [at for t, at in found if t == "Wait"]
+    if wait and any(t in ("Pixel Launcher isn't responding", "System UI isn't responding", "Process system isn't responding") for t, _ in found):
+        touch(wait[0])
+        return []
     return found
 
 
@@ -78,10 +83,6 @@ def see(*words, timeout=90):
                 a, b = text.lower(), w.lower()
                 if a == b or (b.endswith("*") and a.startswith(b[:-1])):
                     return at
-        # (Android's own home screen can hang on a slow emulator: wait for it. Openfy hanging still fails)
-        wait = [at for t, at in seen if t == "Wait"]
-        if wait and any(t in ("Pixel Launcher isn't responding", "System UI isn't responding", "Process system isn't responding") for t, _ in seen):
-            touch(wait[0])
         crashed()
         time.sleep(0.5)
     raise AssertionError(f"Never saw {words}. On the screen: {[t for t, _ in seen]}")
