@@ -310,6 +310,45 @@ class DjTest {
         assertEquals(listOf(b), lib.leftover())
     }
 
+    @Test fun `every mood has a DJ of its own`() {
+        val world = World()
+        val lib = library()
+        fun teach(loves: String) {
+            val quiz = Quiz(lib, world, world, Random(3))
+            repeat(40) { quiz.next().let { s -> quiz.rate(s, if (world.genreOf(s) == loves) 10 else 3); quiz.hear(s) } }
+        }
+        fun share(genre: String) = Dj(lib, world, world, Random(5)).playlist(25).count { world.genreOf(it) == genre }
+        teach("Jazz")
+        val before = lib.opinions().map { it.song.id to it.liked.toFloat() }
+        val mine = lib.newPlaylist("Mine", listOf(world.songs[0]))
+        // a new mood knows nothing, whatever its name
+        val sad = lib.newMood("Jazz")
+        lib.chooseMood(sad.id)
+        assertTrue(lib.opinions().isEmpty() && lib.creators().isEmpty())
+        teach("Techno")
+        lib.add(mine.id, world.songs[1])
+        lib.happened(world.songs[2], What.LIKED)
+        val techno = share("Techno")
+        assertTrue("$techno", techno > 8 && share("Jazz") <= 3)
+        // and the first one learned nothing from it
+        lib.chooseMood(0)
+        assertEquals(before + (world.songs[0].id to 0.8f), lib.opinions().map { it.song.id to it.liked.toFloat() }.sortedBy { it.first == world.songs[0].id })
+        assertTrue(share("Jazz") > 8 && share("Techno") <= 3)
+        // hearts and playlists are for all moods
+        assertTrue(lib.isLiked(world.songs[2].id))
+        val again = library()
+        assertEquals(listOf("Main", "Jazz"), again.moods().map { it.name })
+        assertEquals(lib.opinions(sad.id).size, again.opinions(sad.id).size)
+        // deleted: its DJ is gone, and the next new one doesn't get its hearts
+        again.chooseMood(sad.id)
+        again.deleteMood(sad.id)
+        again.deleteMood(0)
+        assertEquals(0L, again.mood)
+        assertTrue(again.isLiked(world.songs[2].id))
+        assertTrue(again.opinions(again.newMood("Jazz").id).isEmpty())
+        assertEquals(1, again.moods().count { it.id == 0L })
+    }
+
     @Test fun `remembers everything`() {
         val file = File(folder.root, "library.json")
         val world = World()

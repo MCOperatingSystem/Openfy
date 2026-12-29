@@ -4,8 +4,11 @@ package org.mcos.openfy
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,8 +35,10 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -160,13 +165,15 @@ private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: 
     }
     if (forget) Sure("The DJ forgets what you finished, skipped and rated. Your playlists, liked songs and downloads stay.", "Start over", { forget = false }) { app.library.forgetTaste() }
 
+    app.changes
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Text("Openfy", Modifier.padding(16.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Moods(app)
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Column(Modifier.padding(16.dp)) {
-                Text("Your DJ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(if (app.library.moods().size == 1) "Your DJ" else "Your DJ for ${app.library.moods().first { it.id == app.library.mood }.name}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 val l = learned
-                Text(if (l == null || l.songs == 0) "Plays music and learns from what you skip." else "Learned from ${l.songs} ${if (l.songs == 1) "song" else "songs"} so far.",
+                Text(if (l == null || l.songs == 0) "This DJ knows nothing about you yet. It learns from what you skip, or from Find my taste." else "Learned from ${l.songs} ${if (l.songs == 1) "song" else "songs"} so far.",
                     Modifier.padding(vertical = 4.dp), color = muted)
                 Button({ app.music.startDj(); showPlayer() }, Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Icon(Icons.Default.PlayArrow, null)
@@ -182,7 +189,7 @@ private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: 
                 Button(startQuiz, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Find my taste") }
                 if ((learned?.songs ?: 0) >= 5) {
                     if (worker.busy) Waiting("Making your playlist. This takes about a minute.")
-                    else OutlinedButton({ worker.run({ makePlaylist(app, "Made for you") }) { open(it.id) } }, Modifier.fillMaxWidth()) { Text("Make one from what the DJ knows") }
+                    else OutlinedButton({ worker.run({ makePlaylist(app) }) { open(it.id) } }, Modifier.fillMaxWidth()) { Text("Make one from what the DJ knows") }
                 }
             }
         }
@@ -205,7 +212,31 @@ private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: 
     }
 }
 
-fun makePlaylist(app: App, name: String): Playlist = app.library.newPlaylist(name, app.dj.playlist(25), byDj = true)
+fun makePlaylist(app: App): Playlist {
+    val mood = app.library.moods().first { it.id == app.library.mood }
+    return app.library.newPlaylist(if (mood.id == 0L) "Made for you" else "Made for ${mood.name}", app.dj.playlist(25), byDj = true)
+}
+
+/** The moods to choose from. Each has its own DJ, which starts from nothing. */
+@Composable
+private fun Moods(app: App) {
+    val now = app.library.moods().first { it.id == app.library.mood }
+    var making by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    if (making) NameDialog("New mood", "", { making = false; app.newMood(it) }) { making = false }
+    if (naming) NameDialog("Rename mood", now.name, { naming = false; app.library.renameMood(now.id, it) }) { naming = false }
+    if (deleting) Sure("Delete the mood ${now.name}? What its DJ learned is gone. Your playlists, liked songs and downloads stay.", "Delete", { deleting = false }) { app.deleteMood(now.id) }
+    Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Mood", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        IconButton({ naming = true }) { Icon(Icons.Default.Edit, "Rename mood") }
+        if (now.id != 0L) IconButton({ deleting = true }) { Icon(Icons.Default.Delete, "Delete mood") }
+    }
+    FlowRow(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (m in app.library.moods()) FilterChip(m.id == now.id, { app.chooseMood(m.id) }, { Text(m.name) })
+        AssistChip({ making = true }, { Text("Create a new mood") }, leadingIcon = { Icon(Icons.Default.Add, null) })
+    }
+}
 
 // -- Search
 @Composable

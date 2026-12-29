@@ -24,7 +24,9 @@ class App : Application() {
     val ear by lazy { PhoneEar(this) }
     lateinit var library: Library
         private set
-    val dj by lazy { Dj(library, source, ear) }
+    private val djs = HashMap<Long, Dj>()
+    /** The DJ of the mood they're in. */
+    val dj: Dj get() = synchronized(djs) { val mood = library.mood; djs.getOrPut(mood) { Dj(library, source, ear, mood = mood) } }
     val music by lazy { Music(this) }
 
     /** Goes up with every change of the library: screens that read it again when it does stay right. */
@@ -48,6 +50,18 @@ class App : Application() {
             }
             override fun onLost(on: Network) { free = null }
         })
+    }
+
+    // -- moods: a separate DJ for each
+    fun chooseMood(id: Long) {
+        if (id == library.mood) return
+        library.chooseMood(id)
+        music.moodChanged()
+    }
+    fun newMood(name: String) = chooseMood(library.newMood(name).id)
+    fun deleteMood(id: Long) {
+        if (id == library.mood) chooseMood(0)
+        library.deleteMood(id)
     }
 
     fun say(message: String) { messages.tryEmit(message) }

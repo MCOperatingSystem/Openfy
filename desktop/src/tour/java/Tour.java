@@ -164,6 +164,23 @@ public class Tour {
         press("Home", 10);
         sleep(1500);
         picture("7-home");
+
+        // another mood: a DJ of its own, that knows nothing
+        press("Create a new mood", 10);
+        until("the question", 10, () -> has("Name"));
+        ui(() -> { ((JTextField) find("Name")).setText("Party"); return null; });
+        press("Save", 10);
+        until("the new DJ", 10, () -> shows("Your DJ for Party") && shows("knows nothing about you yet"));
+        String old = playing();
+        sleep(1000);
+        picture("7-moods");
+        press("Skip", 90);
+        until("the new DJ's song", 60, () -> !playing().equals(old) && has("Pause") && position() > 10);
+        check(shows("knows nothing about you yet"), "a skip of the old mood's song counted for the new one");
+        press("Skip", 90);
+        until("it learns", 30, () -> shows("Learned from 1 song"));
+        press("Mood Main", 10);
+        until("the first DJ still knows everything", 10, () -> shows("Your DJ for Main") && shows("Learned from") && !shows("Learned from 1 song"));
     }
 
     /** Started again, without the internet: everything is still there, and the MP3 plays. */

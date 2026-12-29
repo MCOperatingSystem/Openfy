@@ -214,7 +214,10 @@ class Home(private val app: App, private val window: Window) : Screen(14) {
     private val reading = Worker(app)
     private var making = false
     private var learned: Learned? = null
-    private var events = -1
+    private var events: Any? = null
+    private val moods = JPanel(Wrap()).apply { isOpaque = false }
+    private var shown: Any? = null
+    private val title = label("Your DJ", "h2")
     private val know = note("")
     private val make = button("Make one from what the DJ knows") {
         making = true
@@ -226,8 +229,9 @@ class Home(private val app: App, private val window: Window) : Screen(14) {
     private val forget = button("Start the DJ over") { sure("The DJ forgets what you finished, skipped and rated. Your playlists, liked songs and downloads stay.", "Start over") { app.library.forgetTaste() } }
 
     init {
+        page.add(moods)
         page.add(Box().apply {
-            add(label("Your DJ", "h2"))
+            add(title)
             add(know)
             add(row(button("Start the DJ", true, Icons.playArrow.icon(18) { Theme.onAccent }) { app.music.startDj() }))
         })
@@ -242,7 +246,8 @@ class Home(private val app: App, private val window: Window) : Screen(14) {
     }
 
     override fun refresh() {
-        val now = app.library.events().size
+        val now = app.library.mood to app.library.events().size
+        showMoods()
         if (now != events) {
             events = now
             reading.run({ app.library.taste().let { Learned(it.songs, it.words(true), it.words(false)) } }) { learned = it; draw() }
@@ -250,9 +255,27 @@ class Home(private val app: App, private val window: Window) : Screen(14) {
         draw()
     }
 
+    /** The moods to choose from. Each has its own DJ, which starts from nothing. */
+    private fun showMoods() {
+        val all = app.library.moods()
+        val id = app.library.mood
+        if (shown == all to id) return
+        shown = all to id
+        val now = all.first { it.id == id }
+        title.text = if (all.size == 1) "Your DJ" else "Your DJ for ${now.name}"
+        moods.removeAll()
+        moods.add(label("Mood", colour = Theme.muted))
+        for (m in all) moods.add(button(m.name, m.id == id) { app.chooseMood(m.id) }.apply { name = "Mood ${m.name}"; putClientProperty("html.disable", true) })
+        moods.add(button("Create a new mood", icon = Icons.add.icon(16)) { askName("New mood", "") { app.newMood(it) } })
+        moods.add(IconButton(Icons.edit, "Rename mood", 18) { askName("Rename mood", now.name) { app.library.renameMood(id, it) } })
+        if (id != 0L) moods.add(IconButton(Icons.delete, "Delete mood", 18) {
+            sure("Delete the mood ${now.name}? What its DJ learned is gone. Your playlists, liked songs and downloads stay.", "Delete") { app.deleteMood(id) }
+        })
+    }
+
     private fun draw() {
         val l = learned
-        know.text = if (l == null || l.songs == 0) "Plays music and learns from what you skip." else "Learned from ${l.songs} ${if (l.songs == 1) "song" else "songs"} so far."
+        know.text = if (l == null || l.songs == 0) "This DJ knows nothing about you yet. It learns from what you skip, or from Find my taste." else "Learned from ${l.songs} ${if (l.songs == 1) "song" else "songs"} so far."
         make.isVisible = !making && (l?.songs ?: 0) >= 5
         wait.isVisible = making
         forget.isVisible = (l?.songs ?: 0) > 0
@@ -267,7 +290,10 @@ class Home(private val app: App, private val window: Window) : Screen(14) {
     }
 }
 
-fun makePlaylist(app: App): Playlist = app.library.newPlaylist("Made for you", app.dj.playlist(25), byDj = true)
+fun makePlaylist(app: App): Playlist {
+    val mood = app.library.moods().first { it.id == app.library.mood }
+    return app.library.newPlaylist(if (mood.id == 0L) "Made for you" else "Made for ${mood.name}", app.dj.playlist(25), byDj = true)
+}
 
 /** A field to type a name into. [typed]: after every change, [enter]: with the Enter key. */
 fun searchField(hint: String, typed: (String) -> Unit = {}, enter: (String) -> Unit) = JTextField().apply {

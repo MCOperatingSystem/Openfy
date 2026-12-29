@@ -49,6 +49,7 @@ class Music(private val app: App) {
     private val thinking = Dispatchers.IO.limitedParallelism(1)
     private val hearing = Dispatchers.IO.limitedParallelism(1)
     private var filling: Job? = null
+    private var before: String? = null  // the song that was playing when the mood changed
     /** The playlist that plays: the DJ adds songs to it when it comes to its end. */
     private var list: Long? = null
     /** What the DJ put in the playlist that plays, and that may still be skipped. */
@@ -135,6 +136,7 @@ class Music(private val app: App) {
         filling?.cancel()
         filling = null
         list = null
+        before = null
         whys.clear()
         app.downloads.sync()
         halt()
@@ -273,12 +275,28 @@ class Music(private val app: App) {
         if (part > 0.9) finished(song) else learn(song, What.SKIPPED, part)
     }
 
+    /** Another DJ takes over: the song that plays goes on, and what comes after it is chosen by the new one. */
+    fun moodChanged() {
+        if (quiz || song == null) return
+        before = song?.id
+        filling?.cancel()
+        filling = null
+        val gone = (index + 1 until songs.size).filter { songs[it].id in whys }.reversed().map { songs.removeAt(it).id }
+        list?.let { of -> app.scope.launch(writing) { app.library.takeBack(of, gone) } }
+        app.changed()
+        fill()
+    }
+
     private fun learn(song: Song, what: What, value: Double) {
         val of = list
         val byDj = song.id in whys
+        // (a song that began in another mood says nothing about this one)
+        val counts = song.id != before
+        before = null
+        val mood = app.library.mood
         app.scope.launch {
             withContext(writing) {
-                app.library.happened(song, what, value)
+                if (counts) app.library.happened(song, what, value, mood = mood)
                 // (a song the DJ just added to the playlist, and it was wrong)
                 if (what == What.SKIPPED && of != null && byDj) app.library.takeBack(of, listOf(song.id))
             }
