@@ -273,6 +273,43 @@ class DjTest {
         assertTrue("$shares", shares.average() > 0.8)
     }
 
+    @Test fun `a downloaded playlist has exactly the files of its songs`() {
+        val lib = library()
+        val (a, b, c, d) = World().songs
+        lib.downloaded(a, "a.mp3")  // by the person
+        val one = lib.newPlaylist("One", listOf(a, b, c)).id
+        val two = lib.newPlaylist("Two", listOf(c)).id
+        assertTrue(lib.missing().isEmpty())
+        lib.downloadList(one, true)
+        lib.downloadList(two, true)
+        assertEquals(listOf(b, c), lib.missing())
+        for (s in lib.missing()) lib.downloaded(s, "${s.id}.mp3", forList = true)
+        lib.add(one, d)
+        assertEquals(listOf(d), library().missing())
+        // taken out: only what nothing else needs goes
+        for (s in listOf(a, b, c)) lib.remove(one, s.id)
+        assertEquals(listOf(b), library().leftover())
+        lib.downloaded(b, null)
+        lib.deletePlaylist(two)
+        assertEquals(listOf(c), lib.leftover())
+        lib.downloaded(c, null)
+        // switched off, with and without its files
+        lib.downloaded(d, "d.mp3", forList = true)
+        lib.downloadList(one, false)
+        assertEquals(listOf(d), lib.leftover())
+        lib.downloadList(one, true)
+        lib.downloadList(one, false, keepFiles = true)
+        assertTrue(lib.leftover().isEmpty() && lib.missing().isEmpty())
+        assertEquals(setOf(a.id, d.id), library().downloads().keys)
+        // the liked songs too
+        lib.happened(b, What.LIKED)
+        lib.downloadList(Library.LIKED, true)
+        assertEquals(listOf(b), library().missing())
+        lib.downloaded(b, "b.mp3", forList = true)
+        lib.happened(b, What.UNLIKED)
+        assertEquals(listOf(b), lib.leftover())
+    }
+
     @Test fun `remembers everything`() {
         val file = File(folder.root, "library.json")
         val world = World()

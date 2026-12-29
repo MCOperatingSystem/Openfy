@@ -262,6 +262,22 @@ def main():
     until("they say so", lambda: any(t.endswith("Added by the DJ") for t, _ in screen()))
     shot("7-never-ending")
 
+    print("A downloaded playlist", flush=True)
+    adb("shell", "input", "keyevent", "4")
+    go("Downloads", "Jazz song 12")
+    tap("Jazz song 12")  # (something else plays now, so the DJ's songs in the playlist stay)
+    adb("shell", "input", "keyevent", "4")
+    tap("Evening")
+    tap("Download playlist")
+    until("all of it is downloaded", lambda: len(evening()["songs"]) > 1 and set(evening()["songs"]) <= set(library()["downloads"]), timeout=400)
+    see("All songs are downloaded.*")
+    shot("7-downloaded")
+    tap("Download playlist")
+    tap("Delete them")
+    until("only the person's own download is left", lambda: len(library()["downloads"]) == 1)
+    files = adb("shell", "ls", "/sdcard/Music/Openfy").decode().strip().splitlines()
+    assert files == ["Jazz artist 4 - Jazz song 12.mp3"], files
+
     print("Without internet, and after a restart", flush=True)
     adb("shell", "am", "force-stop", APP)
     server.shutdown()

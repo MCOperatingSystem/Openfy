@@ -322,15 +322,20 @@ class ListScreen(private val app: App, private val window: Window, val id: Long)
     private val edit = row(
         button("Rename", icon = Icons.edit.icon(16)) { askName("Rename playlist", title.text) { app.library.rename(id, it) } },
         button("Delete playlist", icon = Icons.delete.icon(16)) {
-            sure("Delete the playlist ${title.text}? Downloaded songs stay on your computer.", "Delete") { window.home(); app.library.deletePlaylist(id) }
+            sure("Delete the playlist ${title.text}? ${if (app.library.isDownloaded(id)) "Its MP3s are deleted too." else "Downloaded songs stay on your computer."}", "Delete") { window.home(); app.library.deletePlaylist(id) }
         })
     private val folder = button("Open the folder") {
         try { app.downloads.folder.mkdirs(); java.awt.Desktop.getDesktop().open(app.downloads.folder) } catch (e: Exception) { app.say("The songs are in ${app.downloads.folder.path}") }
     }
-    private val save = button("Download all as MP3", icon = Icons.download.icon(16)) { app.downloads.start(songs) }
+    private val save = Switch("Download playlist") { on ->
+        if (on || songs.none { it.id in app.library.downloads() }) app.downloads.download(id, on)
+        else choose("The MP3s of this playlist were downloaded by this switch. Delete them?", "Delete them", "Keep them") { app.downloads.download(id, false, keepFiles = it == 1) }
+        refresh()
+    }
+    private val saved = note("")
     private val all = row(button("Play all", true, Icons.playArrow.icon(18) { Theme.onAccent }) { app.music.play(songs, of = app.library.playlist(id)) }, button("Shuffle") { app.music.play(songs.shuffled(), of = app.library.playlist(id)) }, save, folder)
 
-    init { page.add(title); page.add(all); page.add(edit); page.add(empty); page.add(list) }
+    init { page.add(title); page.add(all); page.add(saved); page.add(edit); page.add(empty); page.add(list) }
 
     override fun refresh() {
         val playlist = if (id > 0) app.library.playlist(id) ?: return else null
@@ -346,8 +351,12 @@ class ListScreen(private val app: App, private val window: Window, val id: Long)
             DOWNLOADS -> "Songs you download are here, and in ${app.downloads.folder.path}."
             else -> "Empty. Add songs with the three dots next to them. When you play the playlist, the DJ goes on adding more like them."
         }
-        all.isVisible = songs.isNotEmpty()
+        all.isVisible = songs.isNotEmpty() || app.library.isDownloaded(id)
         save.isVisible = id != DOWNLOADS
+        save.isSelected = app.library.isDownloaded(id)
+        saved.isVisible = save.isSelected
+        val there = app.library.downloads().let { have -> songs.count { it.id in have } }
+        saved.text = if (there == songs.size) "All songs are downloaded. New ones will be too." else "$there of ${songs.size} songs downloaded"
         folder.isVisible = id == DOWNLOADS
         edit.isVisible = playlist != null
         list.show(songs.mapIndexed { i, s ->

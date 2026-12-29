@@ -14,8 +14,8 @@ enum class What { FINISHED, SKIPPED, RATED, LIKED, UNLIKED }
 /** [value]: how much of the song was played (0 to 1) for SKIPPED, the 1 to 10 for RATED. */
 data class Event(val song: String, val what: What, val value: Double, val time: Long)
 
-/** [byDj]: the songs of it that the DJ chose, not the person. [added]: when the person added theirs (0.0.2 didn't write that down). */
-data class Playlist(val id: Long, val name: String, val songs: List<String>, val byDj: Set<String> = emptySet(), val added: Map<String, Long> = emptyMap())
+/** [byDj]: the songs of it that the DJ chose, not the person. [added]: when the person added theirs (0.0.2 didn't write that down). [download]: its songs are kept as MP3s. */
+data class Playlist(val id: Long, val name: String, val songs: List<String>, val byDj: Set<String> = emptySet(), val added: Map<String, Long> = emptyMap(), val download: Boolean = false)
 
 /** Everything Openfy remembers, in one file. Safe to use from several threads. */
 class Library(private val file: File, private val now: () -> Long = System::currentTimeMillis) {
@@ -24,6 +24,8 @@ class Library(private val file: File, private val now: () -> Long = System::curr
     private val events = ArrayList<Event>()
     private val lists = ArrayList<Playlist>()
     private val files = LinkedHashMap<String, String>()
+    private val forLists = HashSet<String>()  // the files that are only there because of a downloaded playlist
+    private var downloadLiked = false
     private var creatorNames = listOf<String>()
 
     /** Called after every change (on the thread that made it). */
@@ -58,7 +60,27 @@ class Library(private val file: File, private val now: () -> Long = System::curr
     fun heard(song: Song, sound: FloatArray) = heard(listOf(song to sound))
     fun heard(all: List<Pair<Song, FloatArray>>) = change { for ((song, sound) in all) { keep(song); sounds[song.id] = sound } }
     fun chooseCreators(names: List<String>) = change { creatorNames = names.distinct() }
-    fun downloaded(song: Song, where: String?) = change { keep(song); if (where == null) files.remove(song.id) else files[song.id] = where }
+    /** [where] the MP3 is, or null when it's gone. [forList]: a downloaded playlist wanted it, not the person. */
+    fun downloaded(song: Song, where: String?, forList: Boolean = false) = change {
+        keep(song)
+        if (where == null) files.remove(song.id) else files[song.id] = where
+        if (where != null && forList) forLists.add(song.id) else forLists.remove(song.id)
+    }
+
+    // -- downloaded playlists ([LIKED]: the liked songs)
+    @Synchronized fun isDownloaded(list: Long): Boolean = if (list == LIKED) downloadLiked else playlist(list)?.download == true
+    /** All songs that a downloaded playlist wants to have as MP3s. */
+    @Synchronized fun wanted(): Set<String> = lists.filter { it.download }.flatMapTo(LinkedHashSet()) { it.songs }.also { all -> if (downloadLiked) liked().mapTo(all) { it.id } }
+    @Synchronized fun missing(): List<Song> = songs((wanted() - files.keys).toList())
+    /** MP3s that were there for a playlist, and no downloaded playlist has them any more. */
+    @Synchronized fun leftover(): List<Song> = songs((forLists - wanted()).filter { it in files })
+    /** Switches it on or off. [keepFiles]: when switching off, the MP3s stay, as if the person had downloaded each. */
+    fun downloadList(list: Long, on: Boolean, keepFiles: Boolean = false) = change {
+        val had = if (list == LIKED) liked().map { it.id } else playlist(list)?.songs.orEmpty()
+        if (list == LIKED) downloadLiked = on
+        else lists.indexOfFirst { it.id == list }.let { if (it >= 0) lists[it] = lists[it].copy(download = on) }
+        if (!on && keepFiles) forLists.removeAll(had.toSet() - wanted())
+    }
 
     fun newPlaylist(name: String, of: List<Song> = emptyList(), byDj: Boolean = false): Playlist {
         lateinit var made: Playlist
@@ -155,9 +177,11 @@ class Library(private val file: File, private val now: () -> Long = System::curr
                     .put("sound", sounds[it.id]?.let(::pack) ?: JSONObject.NULL)
             }))
             .put("events", JSONArray(events.map { JSONArray(listOf(it.song, it.what.name, it.value, it.time)) }))
-            .put("playlists", JSONArray(lists.map { JSONObject().put("id", it.id).put("name", it.name).put("songs", JSONArray(it.songs)).put("byDj", JSONArray(it.byDj)).put("added", JSONObject(it.added)) }))
+            .put("playlists", JSONArray(lists.map { JSONObject().put("id", it.id).put("name", it.name).put("songs", JSONArray(it.songs)).put("byDj", JSONArray(it.byDj)).put("added", JSONObject(it.added)).put("download", it.download) }))
             .put("creators", JSONArray(creatorNames))
             .put("downloads", JSONObject(files as Map<*, *>))
+            .put("forLists", JSONArray(forLists))
+            .put("downloadLiked", downloadLiked)
         // written beside it first, so that a crash never leaves half a file
         val new = File(file.path + ".new")
         new.writeText(out.toString())
@@ -170,7 +194,7 @@ class Library(private val file: File, private val now: () -> Long = System::curr
         try {
             if (!from.exists()) return false
             val all = JSONObject(from.readText())
-            songs.clear(); sounds.clear(); events.clear(); lists.clear(); files.clear()
+            songs.clear(); sounds.clear(); events.clear(); lists.clear(); files.clear(); forLists.clear()
             for (o in all.getJSONArray("songs").objects()) {
                 val id = o.getString("id")
                 songs[id] = Song(id, o.getString("title"), o.getString("artist"), o.getInt("seconds"), o.getString("cover"),
@@ -186,25 +210,28 @@ class Library(private val file: File, private val now: () -> Long = System::curr
                 val list = o.getJSONArray("songs").strings()
                 // (0.0.2 didn't write down who chose a song: its "Made for you" playlists were the DJ's)
                 val byDj = o.optJSONArray("byDj")?.strings() ?: if (name.startsWith("Made for you")) list else emptyList()
-                lists.add(Playlist(o.getLong("id"), name, list, byDj.toSet(), o.optJSONObject("added")?.let { a -> a.keySet().associateWith(a::getLong) }.orEmpty()))
+                lists.add(Playlist(o.getLong("id"), name, list, byDj.toSet(), o.optJSONObject("added")?.let { a -> a.keySet().associateWith(a::getLong) }.orEmpty(), o.optBoolean("download")))
             }
             creatorNames = all.getJSONArray("creators").strings()
             all.getJSONObject("downloads").let { d -> for (k in d.keys()) files[k] = d.getString(k) }
+            all.optJSONArray("forLists")?.strings()?.let(forLists::addAll)
+            downloadLiked = all.optBoolean("downloadLiked")
             return true
         } catch (e: Exception) {
-            songs.clear(); sounds.clear(); events.clear(); lists.clear(); files.clear(); creatorNames = emptyList()
+            songs.clear(); sounds.clear(); events.clear(); lists.clear(); files.clear(); forLists.clear(); creatorNames = emptyList()
             return false
         }
     }
 
-    private companion object {
+    companion object {
+        const val LIKED = -1L
         /** The DJ learns from this many of the latest songs. */
-        const val MOST = 3000
+        private const val MOST = 3000
 
-        fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
-        fun JSONArray.strings() = (0 until length()).map { getString(it) }
-        fun pack(sound: FloatArray): String = Base64.getEncoder().encodeToString(ByteArray(sound.size) { (sound[it] * 255).toInt().toByte() })
-        fun unpack(text: String): FloatArray? =
+        private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+        private fun JSONArray.strings() = (0 until length()).map { getString(it) }
+        private fun pack(sound: FloatArray): String = Base64.getEncoder().encodeToString(ByteArray(sound.size) { (sound[it] * 255).toInt().toByte() })
+        private fun unpack(text: String): FloatArray? =
             Base64.getDecoder().decode(text).takeIf { it.size == Sounds.SIZE }?.let { b -> FloatArray(b.size) { (b[it].toInt() and 255) / 255f } }
     }
 }

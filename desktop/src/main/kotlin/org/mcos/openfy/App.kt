@@ -4,6 +4,7 @@ package org.mcos.openfy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.net.NetworkInterface
@@ -24,10 +25,15 @@ class App(data: File = Computer.data, cache: File = Computer.cache, music: File 
     val source: Source = System.getProperty("openfy.source")?.let(::Pretend) ?: YouTube(aac = true)
     val files = SongFiles(File(cache, "songs"), source)
     val ear = ComputerEar(files)
-    val library = Library(File(data, "library.json")).also { it.changed = { scope.launch { changed() } } }
+    val library = Library(File(data, "library.json")).also { it.changed = { scope.launch { changed(); downloads.sync() } } }
     val dj = Dj(library, source, ear)
     val music = Music(this)
     val downloads = Downloads(this, File(music, "Openfy"))
+
+    init {
+        // (and for songs that couldn't be downloaded, or an internet that came back)
+        scope.launch { while (true) { downloads.sync(); delay(5 * 60_000L) } }
+    }
 
     val offline: Boolean get() = try { NetworkInterface.networkInterfaces().noneMatch { it.isUp && !it.isLoopback } } catch (e: Exception) { false }
 

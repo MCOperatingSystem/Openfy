@@ -57,6 +57,8 @@ class Music(private val app: App) : Player.Listener {
     private var filling: Job? = null
     /** The playlist that plays: the DJ adds songs to it when it comes to its end. */
     private var list: Long? = null
+    /** What the DJ put in the playlist that plays, and that may still be skipped. */
+    val undecided: Set<String> get() = if (list == null) emptySet() else queue.drop(index).mapNotNullTo(HashSet()) { it.id.takeIf(whys::containsKey) }
     private var quiet = false  // moving on without the person having skipped
     private var failures = 0
 
@@ -109,6 +111,7 @@ class Music(private val app: App) : Player.Listener {
         filling = null
         list = null
         whys = emptyMap()
+        DownloadService.sync(app)
         choosing = false
         waiting = false
         failures = 0

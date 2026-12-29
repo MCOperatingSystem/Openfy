@@ -51,6 +51,8 @@ class Music(private val app: App) {
     private var filling: Job? = null
     /** The playlist that plays: the DJ adds songs to it when it comes to its end. */
     private var list: Long? = null
+    /** What the DJ put in the playlist that plays, and that may still be skipped. */
+    val undecided: Set<String> get() = if (list == null || state == State.IDLE) emptySet() else songs.drop(index).mapNotNullTo(HashSet()) { it.id.takeIf(whys::containsKey) }
     private var warming: Job? = null
     private var failures = 0
     private val hasNext get() = index + 1 < songs.size
@@ -134,6 +136,7 @@ class Music(private val app: App) {
         filling = null
         list = null
         whys.clear()
+        app.downloads.sync()
         halt()
         songs.clear()
         index = 0

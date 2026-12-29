@@ -4,6 +4,8 @@ package org.mcos.openfy
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +38,16 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         library = Library(File(filesDir, "library.json"))
-        library.changed = { scope.launch { changes++ } }
+        library.changed = { scope.launch { changes++; DownloadService.sync(this@App) } }
+        // (also when the internet comes back, or stops costing data)
+        network.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            private var free: Boolean? = null
+            override fun onCapabilitiesChanged(on: Network, can: NetworkCapabilities) {
+                val now = can.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                if (now != free) { free = now; scope.launch { DownloadService.sync(this@App) } }
+            }
+            override fun onLost(on: Network) { free = null }
+        })
     }
 
     fun say(message: String) { messages.tryEmit(message) }

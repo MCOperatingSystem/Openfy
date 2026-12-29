@@ -102,7 +102,8 @@ private fun SongMenu(song: Song, open: Boolean, onRemove: Pair<String, () -> Uni
         choice(if (liked) "Unlike" else "Like") { app.library.happened(song, if (liked) What.UNLIKED else What.LIKED) }
         choice("Add to playlist") { adding = true }
         choice("Play next") { app.music.playNext(song) }
-        if (saved) choice("Delete the MP3") { DownloadService.delete(context, song) }
+        // (the songs of a downloaded playlist come and go with it)
+        if (saved) { if (song.id !in app.library.wanted()) choice("Delete the MP3") { DownloadService.delete(context, song) } }
         else choice("Download as MP3") { DownloadService.download(context, listOf(song)) }
         onRemove?.let { (words, what) -> choice(words, what) }
     }
