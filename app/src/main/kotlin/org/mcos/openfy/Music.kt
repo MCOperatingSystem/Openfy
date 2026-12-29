@@ -62,6 +62,7 @@ class Music(private val app: App) : Player.Listener {
     val undecided: Set<String> get() = if (list == null) emptySet() else queue.drop(index).mapNotNullTo(HashSet()) { it.id.takeIf(whys::containsKey) }
     private var quiet = false  // moving on without the person having skipped
     private var failures = 0
+    private var again: String? = null  // the song that failed and was started a second time
 
     init { player.addListener(this) }
 
@@ -288,6 +289,11 @@ class Music(private val app: App) : Player.Listener {
             app.library.downloaded(now, null)
             val at = player.currentPosition
             quietly { player.replaceMediaItem(player.currentMediaItemIndex, item(now)); player.seekTo(at) }
+            return player.prepare()
+        }
+        // (once more: YouTube often only refuses now and then)
+        if (!app.offline && again != now.id) {
+            again = now.id
             return player.prepare()
         }
         if (app.offline || quiz || ++failures > 3 || !player.hasNextMediaItem()) return app.say(app.explain(error))

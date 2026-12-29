@@ -105,11 +105,7 @@ class SongFiles(private val folder: File, private val source: Source) {
             // (not further than the next part that's there already)
             val next = have.nextSetBit((from / BLOCK).toInt()).let { if (it < 0) Long.MAX_VALUE else it * BLOCK }
             val to = minOf(from + maxOf(piece, BLOCK.toInt()), next, if (whole < 0) Long.MAX_VALUE else whole)
-            val bytes = try { ask(from, to) } catch (e: Refused) {
-                // the address is too old: ask for a new one, once
-                addresses.remove(id)
-                ask(from, to)
-            }
+            val bytes = again(from, to)
             file.seek(from)
             file.write(bytes)
             val end = from + bytes.size
@@ -117,17 +113,36 @@ class SongFiles(private val folder: File, private val source: Source) {
             parts.writeText("$whole ${java.util.Base64.getEncoder().encodeToString(have.toByteArray())}")
         }
 
+        /** YouTube refuses now and then, or stops in the middle: another address of the same song often works. */
+        private fun again(from: Long, to: Long): ByteArray {
+            for (turn in 1..TRIES) try { return ask(from, to) } catch (e: IOException) {
+                if (turn == TRIES || e is Changed) throw e
+                // (what's slow may only be slow: the same address gets a second chance)
+                if (e is Refused || turn > 1) addresses.remove(id)
+                Thread.sleep(300L * turn)
+            }
+            throw IOException()
+        }
+
         private fun ask(from: Long, to: Long): ByteArray {
             val c = URL(address(id)).openConnection() as HttpURLConnection
             try {
-                c.connectTimeout = 15000
-                c.readTimeout = 15000
+                c.connectTimeout = 8000
+                c.readTimeout = 10000
                 c.setRequestProperty("Range", "bytes=$from-${to - 1}")
                 val code = c.responseCode
                 if (code >= 400) throw Refused(code)
                 if (code != 206) throw IOException("YouTube sent no piece of the song ($code)")
                 // "bytes 0-1048575/3456789": the last number is the whole size
-                whole = c.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: throw IOException("YouTube didn't say how long the song is")
+                val size = c.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: throw IOException("YouTube didn't say how long the song is")
+                if (whole >= 0 && size != whole) {
+                    // (the same song in another file: what's here already doesn't fit)
+                    have.clear()
+                    whole = -1
+                    parts.delete()
+                    throw Changed()
+                }
+                whole = size
                 val want = (minOf(to, whole) - from).toInt()
                 val bytes = c.inputStream.use { it.readNBytes(want) }
                 if (bytes.size < want) throw IOException("The connection was cut off")
@@ -140,10 +155,12 @@ class SongFiles(private val folder: File, private val source: Source) {
         fun close() = file.close()
     }
 
+    private class Changed : IOException("YouTube gave another file of the song")
     private class Refused(code: Int) : IOException("YouTube refused the song ($code)")
 
     private companion object {
         const val MOST = 1L shl 30
+        const val TRIES = 5
         const val BLOCK = 64L shl 10
     }
 }

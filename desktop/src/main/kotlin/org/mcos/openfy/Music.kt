@@ -56,6 +56,7 @@ class Music(private val app: App) {
     val undecided: Set<String> get() = if (list == null || state == State.IDLE) emptySet() else songs.drop(index).mapNotNullTo(HashSet()) { it.id.takeIf(whys::containsKey) }
     private var warming: Job? = null
     private var failures = 0
+    private var again: String? = null  // the song that failed and was started a second time
     private val hasNext get() = index + 1 < songs.size
 
     // -- one song
@@ -337,6 +338,11 @@ class Music(private val app: App) {
         // a download that broke: stream it again
         if (saved != null && e !is NoSound) {
             app.library.downloaded(now, null)
+            return start(index, failedAt)
+        }
+        // (once more: YouTube often only refuses now and then)
+        if (e !is NoSound && !app.offline && again != now.id) {
+            again = now.id
             return start(index, failedAt)
         }
         if (app.offline || quiz || e is NoSound || ++failures > 3 || !hasNext) {

@@ -27,9 +27,13 @@ SONGS = {f"g{g:02}n{n:03}xxxx": {"id": f"g{g:02}n{n:03}xxxx", "title": f"{name} 
 FILES = tempfile.mkdtemp()
 EXPIRED = set()  # tests put addresses here
 GIVEN = []
+CALLS = [0]
+CUT = set()  # addresses that only give out the beginning
+NERVOUS = os.environ.get("OPENFY_NERVOUS", "1") == "1"  # sometimes no answer, a slow one, or only a part, like the real one
 
 
 LOCK = threading.Lock()
+LOCK2 = threading.Lock()
 
 
 def audio(genre, m4a=False):
@@ -87,6 +91,14 @@ class Pretend(http.server.BaseHTTPRequestHandler):
         what, q = url.path.strip("/"), urllib.parse.parse_qs(url.query).get("q", [""])[0]
         m4a = "kind=m4a" in url.query
         songs = list(SONGS.values())
+        if NERVOUS and what in ("search", "creators", "genre", "similar", "audio"):
+            with LOCK2:
+                CALLS[0] += 1
+                turn = CALLS[0]
+            if turn % 7 == 3:
+                return self.send(503, b"")
+            if turn % 23 == 11:
+                time.sleep(9)
         if what == "search":
             words = q.lower().split()
             out = [s for s in songs if all(w in f"{s['title']} {s['artist']}".lower() for w in words)][:20]
@@ -99,6 +111,8 @@ class Pretend(http.server.BaseHTTPRequestHandler):
         elif what == "audio":
             out = [f"http://{self.headers['Host']}/file?q={q}&t={time.time()}{'&kind=m4a' if m4a else ''}"]
             GIVEN.append(out[0])
+            if NERVOUS and len(GIVEN) % 4 == 2:
+                CUT.add(out[0])
         elif what == "cover":
             return self.send(200, cover(int(q[1:3])), "image/jpeg")
         elif what == "file":
@@ -109,6 +123,8 @@ class Pretend(http.server.BaseHTTPRequestHandler):
             if not asked or int(asked[2]) - int(asked[1]) >= 1 << 20:
                 return self.send(400, b"ask for pieces")
             a, b = int(asked[1]), min(int(asked[2]), len(data) - 1)
+            if a > 0 and any(self.path in c for c in CUT):
+                return self.send(403, b"")
             if a >= len(data):
                 return self.send(416, b"")
             return self.send(206, data[a:b + 1], "audio/webm" if int(q[1:3]) % 2 and not m4a else "audio/mp4", Content_Range=f"bytes {a}-{b}/{len(data)}")

@@ -14,6 +14,8 @@ kotlin {
 dependencies {
     api(project(":core"))
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.2")
+    compileOnly("org.json:json:20240303")  // (Android has it built in)
+    testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
 }
 
