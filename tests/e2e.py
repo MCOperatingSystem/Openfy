@@ -71,6 +71,9 @@ def crashed():
     crash = adb("logcat", "-b", "crash", "-d").decode(errors="replace")
     if "org.mcos.openfy" in crash:
         raise AssertionError("Openfy crashed:\n" + crash)
+    hung = [l for l in adb("logcat", "-b", "events", "-d", "-s", "am_anr", ok=False).decode(errors="replace").splitlines() if "org.mcos.openfy" in l]
+    if hung:
+        raise AssertionError("Openfy hung:\n" + "\n".join(hung))
 
 
 def see(*words, timeout=90):
@@ -170,6 +173,9 @@ def main():
     server = pretend.serve()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     adb("logcat", "-c", ok=False)
+    adb("logcat", "-b", "events", "-c", ok=False)
+    # (Android's own home screen hangs now and then on a slow emulator, and its message would cover Openfy; crashed() sees when Openfy hangs)
+    adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     adb("install", "-r", "-g", os.path.join(APKS, "openfy-test.apk"))
     adb("shell", "am", "start", "-W", "-n", f"{APP}/org.mcos.openfy.MainActivity")
     see("Start the DJ")
@@ -186,6 +192,13 @@ def main():
     shot("2-creators")
     adb("shell", "input", "keyevent", "4") if any("keyboard" in t.lower() for t, _ in screen()) else None
     tap("Next")
+    see("What kinds of music do you like?")
+    tap("Film music")
+    tap("Game music")
+    shot("2-kinds")
+    if not any(t == "Next" for t, _ in screen()):  # (below, on a small screen)
+        adb("shell", "input", "swipe", "200", "900", "200", "300", "400")
+    tap("Next")
     asked = []
     for n in range(8):
         see("How much do you like it?")
@@ -198,7 +211,7 @@ def main():
         tap("9" if asked[-1] in ("Techno", "Blues") else "3")
         until("the rating is kept", lambda n=n: len(happened("RATED")) == n + 1)
     print("asked:", asked, flush=True)
-    assert len(set(asked)) >= 7 and "Blues" in asked, asked
+    assert len(set(asked)) >= 7 and {"Blues", "Soundtrack", "Video games"} <= set(asked), asked
     tap("Make my playlist now")
     start = time.time()
     time.sleep(10)

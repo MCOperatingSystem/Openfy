@@ -37,27 +37,27 @@ fun interface Ear {
     val ahead: Boolean get() = true
 }
 
-/** [words]: what to search for. [sound]: the name the listening AI has for it, when it has one. */
-data class Genre(val name: String, val words: String, val sound: String? = name)
+/** [words]: what to search for. [sound]: the name the listening AI has for it, when it has one. [label]: what people call it. [also]: other names for it. */
+data class Genre(val name: String, val words: String, val sound: String? = name, val label: String = name, val also: List<String> = emptyList())
 
 object Genres {
     /** In an order where neighbours sound very different, so that the first few of the quiz cover a lot. */
     val ALL = listOf(
         Genre("Pop", "pop hits", "Pop music"),
-        Genre("Heavy metal", "heavy metal"),
+        Genre("Heavy metal", "heavy metal", also = listOf("metal")),
         Genre("Jazz", "jazz classics"),
-        Genre("Hip hop", "hip hop hits", "Hip hop music"),
+        Genre("Hip hop", "hip hop hits", "Hip hop music", also = listOf("rap")),
         Genre("Classical", "classical music", "Classical music"),
         Genre("House", "house music", "House music"),
         Genre("Country", "country hits"),
-        Genre("Drum and bass", "drum and bass"),
+        Genre("Drum and bass", "drum and bass", also = listOf("dnb", "drum & bass", "drum n bass")),
         Genre("Reggae", "reggae classics"),
         Genre("Rock", "rock classics", "Rock music"),
-        Genre("R&B", "r&b hits", "Rhythm and blues"),
+        Genre("R&B", "r&b hits", "Rhythm and blues", also = listOf("rnb")),
         Genre("Ambient", "ambient music", "Ambient music"),
         Genre("Latin", "latin hits", "Music of Latin America"),
         Genre("Techno", "techno"),
-        Genre("Soundtrack", "movie soundtrack", "Soundtrack music"),
+        Genre("Soundtrack", "film score", "Soundtrack music", "Film music", listOf("film", "films", "film score", "film scores", "movie", "movies", "soundtracks", "movie soundtracks")),
         Genre("Punk", "punk rock", "Punk rock"),
         Genre("K-pop", "k-pop hits", null),
         Genre("Blues", "blues classics"),
@@ -70,8 +70,18 @@ object Genres {
         Genre("Afrobeats", "afrobeats hits", "Afrobeat"),
         Genre("Trance", "trance classics", "Trance music"),
         Genre("Disco", "disco classics"),
-        Genre("Video games", "video game music", "Video game music"),
+        Genre("Video games", "video game music", "Video game music", "Game music", listOf("game", "games", "video game", "gaming", "game soundtracks")),
     )
     private val byName = ALL.associateBy { it.name }
     operator fun get(name: String?): Genre? = byName[name]
+
+    /** One of [ALL], or a kind of music they typed themselves. */
+    fun of(name: String): Genre = byName[name] ?: Genre(name, if ("music" in name.lowercase() || "songs" in name.lowercase()) name else "$name music", null)
+
+    /** The name of the kind of music somebody typed: one of [ALL] when it's one of those. */
+    fun typed(words: String): String {
+        fun simple(s: String) = s.lowercase().removeSuffix(" music").filter { it.isLetterOrDigit() || it == '&' }
+        val all = words.trim().replace(Regex("\\s+"), " ")
+        return ALL.find { g -> (g.also + g.name + g.label).any { simple(it) == simple(all) } }?.name ?: all
+    }
 }

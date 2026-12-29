@@ -105,7 +105,8 @@ class Pretend(http.server.BaseHTTPRequestHandler):
         elif what == "creators":
             out = sorted({s["artist"] for s in songs if q.lower() in s["artist"].lower()})[:6]
         elif what == "genre":
-            out = [s for i, s in SONGS.items() if i[1:3] == f"{GENRES.index(q):02}"]
+            # (a kind of music somebody typed has songs too)
+            out = [s for i, s in SONGS.items() if i[1:3] == f"{GENRES.index(q) if q in GENRES else 4:02}"]
         elif what == "similar":
             out = [s for i, s in SONGS.items() if i[1:3] == q[1:3]][:20] + random.sample(songs, 5)
         elif what == "audio":

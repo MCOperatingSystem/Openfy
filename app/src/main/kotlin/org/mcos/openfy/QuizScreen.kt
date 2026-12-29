@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -44,11 +46,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 
-/** First the creators they like (it can be skipped), then songs to rate, then their playlist. */
+/** First the creators and the kinds of music they like (both can be skipped), then songs to rate, then their playlist. */
 @Composable
 fun QuizScreen(leave: () -> Unit, open: (Long) -> Unit) {
     val app = LocalContext.current.app
     var quiz by remember { mutableStateOf<Quiz?>(null) }
+    var kinds by remember { mutableStateOf(false) }
     var making by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -58,9 +61,13 @@ fun QuizScreen(leave: () -> Unit, open: (Long) -> Unit) {
         val q = quiz
         when {
             making -> Making(app, open) { making = false }
+            q == null && kinds -> Kinds { names ->
+                app.library.chooseKinds(names)
+                quiz = Quiz(app.library, app.source, app.ear)
+            }
             q == null -> Creators { names ->
                 app.library.chooseCreators(names)
-                quiz = Quiz(app.library, app.source, app.ear)
+                kinds = true
             }
             else -> Rating(q) { app.music.endQuiz(); making = true }
         }
@@ -97,6 +104,27 @@ private fun Creators(done: (List<String>) -> Unit) {
     }
     Row(Modifier.padding(16.dp)) {
         if (chosen.isNotEmpty()) Button({ done(chosen) }) { Text("Next") }
+        TextButton({ done(emptyList()) }) { Text("Skip this question") }
+    }
+}
+
+@Composable
+private fun Kinds(done: (List<String>) -> Unit) {
+    val app = LocalContext.current.app
+    val keyboard = LocalSoftwareKeyboardController.current
+    var chosen by remember { mutableStateOf(app.library.kinds()) }
+    var words by remember { mutableStateOf("") }
+    fun add() { if (words.isNotBlank()) chosen = (chosen + Genres.typed(words)).distinct(); words = "" }
+    Note("What kinds of music do you like?")
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (name in chosen) if (Genres[name] == null) InputChip(true, { chosen = chosen - name }, { Text(name) }, trailingIcon = { Icon(Icons.Default.Close, "Remove $name") })
+        for (g in Genres.ALL.sortedBy { it.label }) FilterChip(g.name in chosen, { chosen = if (g.name in chosen) chosen - g.name else chosen + g.name }, { Text(g.label) })
+    }
+    OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), singleLine = true, placeholder = { Text("Type something else") },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add(); keyboard?.hide() }))
+    Row(Modifier.padding(16.dp)) {
+        // (what's still in the field counts too)
+        if (chosen.isNotEmpty() || words.isNotBlank()) Button({ add(); done(chosen) }) { Text("Next") }
         TextButton({ done(emptyList()) }) { Text("Skip this question") }
     }
 }

@@ -158,6 +158,11 @@ public class Tour {
         type("Type a name", "Jazz");
         press("Jazz artist 1", 30);
         press("Next", 10);
+        press("Film music", 10);
+        press("Game music", 10);
+        type("Type something else", "Sea shanties");
+        picture("5-kinds");
+        press("Next", 10);
         for (int i = 0; i < 12; i++) {
             until("a song to rate", 60, () -> has("7"));
             if (i == 0) { until("its sound", 30, () -> has("Pause") && position() > 300); sleep(1000); picture("5-rate"); }
