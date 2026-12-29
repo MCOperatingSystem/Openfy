@@ -32,6 +32,9 @@ WizardStyle=modern
 UninstallDisplayName=Openfy
 CloseApplications=force
 RestartApplications=no
+#ifdef Sign
+SignTool=mcos
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "Put Openfy on the desktop"; Flags: unchecked
