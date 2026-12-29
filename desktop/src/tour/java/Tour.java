@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Point;
 import java.awt.Window;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.nio.file.Files;
@@ -14,6 +16,8 @@ import java.util.concurrent.FutureTask;
 import javax.imageio.ImageIO;
 import javax.swing.AbstractButton;
 import javax.swing.JLabel;
+import javax.swing.JScrollBar;
+import javax.swing.JScrollPane;
 import javax.swing.JSlider;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
@@ -175,6 +179,20 @@ public class Tour {
         until("the playlist's music", 60, () -> has("Pause") && position() > 10);
         sleep(1500);
         picture("6-made-for-you");
+        // the wheel goes down to the last song, and it stays there whatever happens meanwhile
+        JScrollBar bar = ui(() -> ((JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, rowsOf().get(0))).getVerticalScrollBar());
+        wheel(bar, 200);
+        int bottom = ui(() -> bar.getMaximum() - bar.getVisibleAmount());
+        say("scrolled to " + ui(bar::getValue) + " of " + bottom);
+        check(bottom > 300 && ui(bar::getValue) == bottom, "The wheel doesn't scroll to the end");
+        press("Download playlist", 10);
+        for (int i = 0; i < 20; i++) { sleep(200); int at = ui(bar::getValue); check(at == bottom, "It jumped to " + at + " while downloading"); }
+        wheel(bar, 200);
+        check(ui(() -> { Component last = rowsOf().get(rowsOf().size() - 1); return ((javax.swing.JComponent) last).getVisibleRect().height == last.getHeight(); }), "The last song can't be seen");
+        picture("6-scrolled");
+        press("Download playlist", 10);
+        press("Delete them", 10);
+        until("no download any more", 30, () -> !shows("songs downloaded"));
         long jazz = rows().stream().filter(r -> r.contains("Jazz")).count();
         say(jazz + " of " + rows().size() + " are jazz");
         press("Home", 10);
@@ -285,6 +303,15 @@ public class Tour {
         List<Component> out = new ArrayList<>();
         for (Component c : all()) if (c.getClass().getSimpleName().equals("SongRow")) out.add(c);
         return out;
+    }
+    static void wheel(JScrollBar bar, int times) throws Exception {
+        for (int i = 0; i < times; i++) ui(() -> {
+            Component pane = bar.getParent();
+            Window w = SwingUtilities.getWindowAncestor(pane);
+            Point at = SwingUtilities.convertPoint(pane, pane.getWidth() / 2, pane.getHeight() / 2, w);
+            w.dispatchEvent(new MouseWheelEvent(w, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0, at.x, at.y, 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, 1));
+            return null;
+        });
     }
     static List<Component> texts(Component in) {
         List<Component> out = new ArrayList<>();
