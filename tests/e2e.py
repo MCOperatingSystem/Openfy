@@ -186,6 +186,13 @@ def main():
     shot("2-creators")
     adb("shell", "input", "keyevent", "4") if any("keyboard" in t.lower() for t, _ in screen()) else None
     tap("Next")
+    see("What kinds of music do you like?")
+    tap("Film music")
+    tap("Game music")
+    shot("2-kinds")
+    if not any(t == "Next" for t, _ in screen()):  # (below, on a small screen)
+        adb("shell", "input", "swipe", "200", "900", "200", "300", "400")
+    tap("Next")
     asked = []
     for n in range(8):
         see("How much do you like it?")
@@ -198,7 +205,7 @@ def main():
         tap("9" if asked[-1] in ("Techno", "Blues") else "3")
         until("the rating is kept", lambda n=n: len(happened("RATED")) == n + 1)
     print("asked:", asked, flush=True)
-    assert len(set(asked)) >= 7 and "Blues" in asked, asked
+    assert len(set(asked)) >= 7 and {"Blues", "Soundtrack", "Video games"} <= set(asked), asked
     tap("Make my playlist now")
     start = time.time()
     time.sleep(10)

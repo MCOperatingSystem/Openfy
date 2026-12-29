@@ -47,6 +47,7 @@ class MergeTest {
         val (phone, pc) = library("phone") to library("pc")
         val (a, b, c, d) = songs
         phone.chooseCreators(listOf("X"))
+        phone.chooseKinds(listOf("Jazz"))
         phone.happened(a, What.LIKED)
         phone.heard(a, world.listen(a))
         phone.newPlaylist("Made for you", listOf(b, a), byDj = true)
@@ -54,6 +55,7 @@ class MergeTest {
         phone.chooseMood(party.id)
         phone.happened(c, What.RATED, 10.0)
         pc.chooseCreators(listOf("Y"))
+        pc.chooseKinds(listOf("Soundtrack"))
         pc.happened(b, What.SKIPPED, 0.123456789)
         val road = pc.newPlaylist("Road trip", listOf(d))
         pc.downloadList(road.id, true)
@@ -62,6 +64,7 @@ class MergeTest {
         both(phone, pc)
         same(phone, pc)
         assertEquals(setOf("X", "Y"), pc.creators(0).toSet())
+        assertEquals(setOf("Jazz", "Soundtrack"), pc.kinds(0).toSet())
         assertTrue(pc.isLiked(a.id) && pc.sound(a.id) != null)
         assertEquals(10, pc.rating(c.id, party.id))
         assertEquals(setOf("Made for you", "Road trip"), phone.playlists().map { it.name }.toSet())
@@ -129,7 +132,7 @@ class MergeTest {
                     8 -> if (list != null) lib.takeBack(list.id, list.songs.take(3))
                     9 -> if (list != null) { if (random.nextInt(4) == 0) lib.deletePlaylist(list.id) else lib.rename(list.id, "Name $it") }
                     10 -> if (random.nextInt(3) == 0) lib.newMood("Mood $it") else lib.chooseMood(lib.moods().shuffled(random).first().id)
-                    11 -> lib.moods().shuffled(random).first().id.let { m -> when (random.nextInt(4)) { 0 -> lib.deleteMood(m); 1 -> lib.forgetTaste(m); 2 -> lib.renameMood(m, "Mood name $it"); else -> lib.chooseCreators(listOf("C$it"), m) } }
+                    11 -> lib.moods().shuffled(random).first().id.let { m -> when (random.nextInt(4)) { 0 -> lib.deleteMood(m); 1 -> lib.forgetTaste(m); 2 -> lib.renameMood(m, "Mood name $it"); else -> if (random.nextBoolean()) lib.chooseCreators(listOf("C$it"), m) else lib.chooseKinds(listOf("K$it"), m) } }
                     12 -> lib.heard(song, world.listen(song))
                     else -> { val other = all[random.nextInt(3)]; if (other !== lib) { if (random.nextBoolean()) both(lib, other) else give(lib, other) } }
                 }

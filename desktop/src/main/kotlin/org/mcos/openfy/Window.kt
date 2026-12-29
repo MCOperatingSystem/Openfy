@@ -411,7 +411,7 @@ class UpNext(private val app: App) : Screen(6) {
 }
 
 // -- Find my taste
-/** First the creators they like (it can be skipped), then songs to rate, then their playlist. */
+/** First the creators and the kinds of music they like (both can be skipped), then songs to rate, then their playlist. */
 class QuizScreen(private val app: App, private val window: Window) : Screen(10) {
     private val body = Column(10)
     private val worker = Worker(app)
@@ -441,7 +441,7 @@ class QuizScreen(private val app: App, private val window: Window) : Screen(10) 
         val like = note("You like:")
         val wait = busy("Searching…").apply { isVisible = false }
         lateinit var field: JTextField
-        val next = button("Next", true) { begin(chosen) }
+        val next = button("Next", true) { kinds(chosen) }
         fun draw(names: List<String>) {
             found.removeAll()
             for (n in names) if (n !in chosen) found.add(button(n, icon = Icons.add.icon(14)) { chosen = (chosen + n).distinct(); field.text = "" })
@@ -461,13 +461,35 @@ class QuizScreen(private val app: App, private val window: Window) : Screen(10) 
                 worker.run({ app.source.creators(words) }, { wait.isVisible = false }, 500) { wait.isVisible = false; suggestions = it; draw(it) }
             }
         }) { words -> if (words.isNotEmpty()) { chosen = (chosen + (suggestions.firstOrNull() ?: words)).distinct(); field.text = "" } }
-        fill(note("Which artists or creators do you like?"), field, wait, found, like, mine, row(next, button("Skip this question") { begin(emptyList()) }))
+        fill(note("Which artists or creators do you like?"), field, wait, found, like, mine, row(next, button("Skip this question") { kinds(emptyList()) }))
         draw(suggestions)
         SwingUtilities.invokeLater { field.requestFocusInWindow() }
     }
 
-    private fun begin(names: List<String>) {
-        app.library.chooseCreators(names)
+    private fun kinds(creators: List<String>) {
+        worker.stop()
+        app.library.chooseCreators(creators)
+        var picked = app.library.kinds()
+        val all = JPanel(Wrap()).apply { isOpaque = false }
+        lateinit var field: JTextField
+        fun add(words: String) { if (words.isNotBlank()) picked = (picked + Genres.typed(words)).distinct() }
+        // (what's still in the field counts too)
+        val next = button("Next", true) { add(field.text); begin(picked) }
+        fun draw() {
+            all.removeAll()
+            for (n in picked) if (Genres[n] == null) all.add(button(n, icon = Icons.close.icon(14)) { picked = picked - n; draw() }.apply { name = "Remove $n" })
+            for (g in Genres.ALL.sortedBy { it.label }) all.add(button(g.label, g.name in picked) { picked = if (g.name in picked) picked - g.name else picked + g.name; draw() })
+            next.isVisible = picked.isNotEmpty() || field.text.isNotBlank()
+            page.revalidate()
+            page.repaint()
+        }
+        field = searchField("Type something else", typed = { next.isVisible = picked.isNotEmpty() || it.isNotBlank() }) { words -> add(words); field.text = ""; draw() }
+        fill(note("What kinds of music do you like?"), all, field, row(next, button("Skip this question") { begin(emptyList()) }))
+        draw()
+    }
+
+    private fun begin(kinds: List<String>) {
+        app.library.chooseKinds(kinds)
         val q = Quiz(app.library, app.source, app.ear)
         quiz = q
         ask(q)

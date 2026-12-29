@@ -21,7 +21,8 @@ class World(seed: Long = 1) : Source, Ear {
     var broken = false
     var listened = 0
     fun genreOf(s: Song) = s.id.substringBeforeLast("-")
-    private fun of(genre: String) = songs.filter { genreOf(it) == genre }.shuffled(random).take(25)
+    val typed = (1..30).map { n -> Song("Sea shanties-$n", "Sea shanties song $n", "Sea shanties artist $n", 200, "", null) }
+    private fun of(genre: String) = (if (genre == "Sea shanties") typed else songs).filter { genreOf(it) == genre }.shuffled(random).take(25)
     private fun check() { if (broken) throw java.io.IOException("offline") }
 
     override fun search(words: String): List<Song> = songs.filter { words in it.title }
@@ -36,7 +37,7 @@ class World(seed: Long = 1) : Source, Ear {
         val r = Random(g * 31L)
         val r2 = Random(song.id.hashCode().toLong())
         return FloatArray(Sounds.SIZE) { i ->
-            val own = if (Sounds.NAMES[i] == Genres.ALL[g].sound) 0.6 else if (r.nextDouble() < 0.1) 0.4 else 0.05
+            val own = if (Sounds.NAMES[i] == Genres.ALL.getOrNull(g)?.sound) 0.6 else if (r.nextDouble() < 0.1) 0.4 else 0.05
             (own + r2.nextGaussian() * 0.05).toFloat().coerceIn(0f, 1f)
         }
     }
@@ -105,6 +106,44 @@ class DjTest {
         }
         println("share of the playlist they like: $good")
         assertTrue("$good", good.average() > 0.6)
+    }
+
+    @Test fun `the quiz asks about everything they named`() {
+        for (seed in 1L..20L) {
+            val world = World(seed)
+            val lib = library(File(folder.root, "named$seed.json"))
+            lib.chooseCreators(listOf("Pop artist 3", "Rock artist 4", "Pop artist 5"))
+            lib.chooseKinds(listOf("Soundtrack", "Video games", "Sea shanties"))
+            val quiz = Quiz(lib, world, world, Random(seed))
+            var hiccup = true
+            val asked = ArrayList<Song>()
+            while (!quiz.enough) {
+                // (the internet is gone for a moment: nothing of it is forgotten)
+                if (asked.size == 2 && hiccup) { hiccup = false; world.broken = true; assertThrows(NoMusic::class.java) { quiz.next() }; world.broken = false }
+                quiz.next().let { s -> asked += s; quiz.rate(s, if (world.genreOf(s) in setOf("Soundtrack", "Video games")) 9 else 3); quiz.hear(s) }
+            }
+            val genres = asked.map(world::genreOf)
+            assertTrue("$genres", genres.containsAll(listOf("Soundtrack", "Video games", "Sea shanties")))
+            assertTrue("$asked", asked.map { it.artist }.containsAll(lib.creators()))
+            assertTrue(Dj(lib, world, world, Random(seed)).playlist(25).count { world.genreOf(it) in setOf("Soundtrack", "Video games") } > 5)
+            // more of it later, but not of what they surely don't like after all
+            val more = (1..60).map { quiz.next().also { s -> quiz.rate(s, if (world.genreOf(s) in setOf("Soundtrack", "Video games")) 9 else 3) } }
+            assertTrue(more.count { world.genreOf(it) == "Video games" } >= 3)
+            assertTrue((asked + more).count { world.genreOf(it) == "Sea shanties" } <= 3)
+        }
+    }
+
+    @Test fun `kinds of music can be typed`() {
+        for ((words, name) in listOf("film music" to "Soundtrack", " Movies" to "Soundtrack", "game  Music" to "Video games", "RnB" to "R&B", "k-pop" to "K-pop", "lofi" to "Lo-fi", "rap" to "Hip hop", "Sea shanties" to "Sea shanties"))
+            assertEquals(name, Genres.typed(words))
+        assertEquals("Sea shanties music", Genres.of("Sea shanties").words)
+        assertEquals("anime songs", Genres.of("anime songs").words)
+        assertEquals("film score", Genres.of("Soundtrack").words)
+        val lib = library()
+        lib.chooseKinds(listOf("Soundtrack", "Sea shanties", "Soundtrack"))
+        assertEquals(listOf("Soundtrack", "Sea shanties"), library().kinds())
+        lib.forgetTaste()
+        assertTrue(library().kinds().isEmpty())
     }
 
     @Test fun `the quiz goes on for as long as they want`() {

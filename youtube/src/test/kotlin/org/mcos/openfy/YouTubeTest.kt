@@ -28,7 +28,7 @@ class YouTubeTest {
     @Test fun genres() {
         val bad = Genres.ALL.filter { g ->
             val songs = youtube.genre(g)
-            println("${g.name}: ${songs.size} songs, ${songs.count { it.pickable }} pickable, " + songs.take(3).map { "${it.artist}: ${it.title}" })
+            println("${g.name}: ${songs.size} songs, ${songs.count { it.pickable }} pickable, " + songs.take(if (g.label == g.name) 3 else 12).map { "${it.artist}: ${it.title}" })
             songs.count { it.pickable } < 5
         }
         assertTrue("$bad", bad.isEmpty())
