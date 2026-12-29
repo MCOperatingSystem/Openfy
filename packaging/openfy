@@ -7,7 +7,7 @@ mkdir -p "$(dirname "$log")"
 java_major() { # Java home -> major version, from its "release" file (Arch's Java 27 has none: then it's asked)
     local v
     v=$(sed -n 's/^JAVA_VERSION="\([^"]*\)".*/\1/p' "$1/release" 2>/dev/null)
-    [[ -n $v ]] || v=$("$1/bin/java" -version 2>&1 | sed -n 's/.* version "\([^"]*\)".*/\1/p' | head -1)
+    [[ -n $v ]] || v=$(env -u JAVA_TOOL_OPTIONS "$1/bin/java" -version 2>&1 | sed -n 's/.* version "\([^"]*\)".*/\1/p' | head -1)
     v=${v#1.}
     echo "${v%%[.+_-]*}"
 }
