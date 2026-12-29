@@ -69,7 +69,7 @@ fun rateMenu(app: App, song: Song) = JPopupMenu().also { menu ->
         add(label(song.title, "small", Theme.muted))
         add(JPanel(java.awt.GridLayout(1, 10, 6, 0)).apply {
             isOpaque = false
-            for (n in 1..10) add(button("$n", n == now) { menu.isVisible = false; app.library.happened(song, What.RATED, n.toDouble()); app.say("Rated $n of 10") }.apply { putClientProperty("FlatLaf.style", "margin: 6,2,6,2"); preferredSize = Dimension(38, 34) })
+            for (n in 1..10) add(button("$n", n == now) { menu.isVisible = false; app.library.happened(song, What.RATED, n.toDouble()); app.say("Rated $n of 10") }.apply { putClientProperty("FlatLaf.style", "${getClientProperty("FlatLaf.style")}; margin: 6,2,6,2"); preferredSize = Dimension(38, 34) })
         })
     })
 }

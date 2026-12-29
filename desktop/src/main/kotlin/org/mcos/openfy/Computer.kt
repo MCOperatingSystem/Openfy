@@ -10,6 +10,18 @@ object Computer {
     private val home = File(System.getProperty("user.home"))
     private fun folder(variable: String, usual: String) = System.getenv(variable)?.takeIf { it.isNotBlank() }?.let(::File) ?: File(home, usual)
 
+    /** What this computer is called, for the phone to show. */
+    val name: String by lazy {
+        fun ask(vararg command: String) = ProcessBuilder(*command).start().inputStream.bufferedReader().use { it.readText() }
+        try {
+            when (kind) {
+                Kind.LINUX -> File("/etc/hostname").takeIf { it.exists() }?.readText() ?: ask("hostname")
+                Kind.WINDOWS -> System.getenv("COMPUTERNAME") ?: ask("hostname")
+                Kind.MAC -> ask("scutil", "--get", "ComputerName")
+            }.trim().ifEmpty { "your computer" }
+        } catch (e: Exception) { "your computer" }
+    }
+
     /** The library and the settings. */
     val data: File = when (kind) {
         Kind.LINUX -> File(folder("XDG_DATA_HOME", ".local/share"), "openfy")

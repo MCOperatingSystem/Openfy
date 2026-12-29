@@ -25,6 +25,18 @@ class Device(val id: String, val name: String, internal val key: ByteArray, @Vol
         internal set
 }
 
+/** When two devices were the same the last time, in words. */
+fun ago(last: Long, now: Long = System.currentTimeMillis()): String {
+    val minutes = (now - last) / 60_000
+    fun some(n: Long, what: String) = "Last in sync $n $what${if (n == 1L) "" else "s"} ago. It goes on when Openfy is open on both, in the same network."
+    return when {
+        minutes < 2 -> "In sync"
+        minutes < 60 -> some(minutes, "minute")
+        minutes < 48 * 60 -> some(minutes / 60, "hour")
+        else -> some(minutes / 60 / 24, "day")
+    }
+}
+
 /** What happens while two devices are being connected. */
 sealed interface Meeting {
     data object Looking : Meeting

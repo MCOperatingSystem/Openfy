@@ -48,7 +48,7 @@ jobs:
       - name: ffmpeg reads the MP3s back
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Test the DJ, the library and the MP3s
-        run: gradle :core:test :youtube:test
+        run: gradle :core:test :youtube:test :core:computer
       - name: Build the APKs
         env:
           APP_VERSION: ${{ needs.version.outputs.version }}
@@ -62,7 +62,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: apks
-          path: out/*.apk
+          path: |
+            out/*.apk
+            out/computer.jar
 
   youtube:
     # Asks the real YouTube. It refuses the sound to many data centres, so this never stops a release

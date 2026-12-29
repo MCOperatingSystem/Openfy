@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -292,7 +293,7 @@ def main():
     tap("Name")
     adb("shell", "input", "text", "Party")
     tap("Save")
-    until("the new mood", lambda: library().get("mood") == 1)
+    until("the new mood", lambda: library().get("mood", 0) > 1 << 32)
     adb("shell", "input", "keyevent", "4") if any("keyboard" in t.lower() for t, _ in screen()) else None
     see("Your DJ for Party")
     see("This DJ knows nothing*")
@@ -300,6 +301,43 @@ def main():
     tap("Main")
     until("the first mood again", lambda: library().get("mood") == 0)
     see("Learned from*")
+
+    print("In sync with a computer", flush=True)
+    home = tempfile.mkdtemp()
+    adb("forward", "tcp:47823", "tcp:47823")
+    with open(os.path.join(home, "log.txt"), "w") as log:
+        computer = subprocess.Popen(["java", "-jar", os.path.join(APKS, "computer.jar"), home], stdout=log, stderr=subprocess.STDOUT)
+    said = lambda: open(os.path.join(home, "log.txt")).read()
+    theirs = lambda: json.load(open(os.path.join(home, "library.json")))
+    try:
+        # (it's further down on Home)
+        for _ in range(5):
+            if any(t == "Sync with your computer" for t, _ in screen()):
+                break
+            adb("shell", "input", "swipe", "500", "1500", "500", "700", "300")
+            time.sleep(1)
+        go("Sync with your computer", "Does Test computer show this number?")
+        number = until("the computer's number", lambda: re.search(r"NUMBER (\d{6})", said()))[1]
+        see(f"{number[:3]} {number[3:]}")
+        shot("8-sync-number")
+        tap("Yes, it's the same")
+        see("In sync")
+        shot("8-sync")
+        names = lambda lib: {p["name"] for p in lib["playlists"]}
+        until("both have the same playlists", lambda: names(library()) == names(theirs()) >= {"Evening", "Made for you", "From the computer"})
+        assert {m["name"] for m in theirs()["moods"]} == {"Main", "Party"}, theirs()["moods"]
+        until("both know the same", lambda: {tuple(e) for e in theirs()["events"]} == {tuple(e) for e in library()["events"]})
+        assert sum(bool(s["sound"]) for s in theirs()["songs"]) >= 8
+        # what's done on the phone now gets to the computer by itself
+        go("Library", "From the computer")
+        tap("From the computer")
+        tap("More for Computer song")
+        tap("Rate from 1 to 10")
+        tap("10")
+        until("the rating on the computer", lambda: any(e[0] == "computer001" and e[1] == "RATED" and e[2] == 10 for e in theirs()["events"]))
+    finally:
+        computer.kill()
+        print(said()[-3000:], flush=True)
 
     print("Without internet, and after a restart", flush=True)
     adb("shell", "am", "force-stop", APP)
