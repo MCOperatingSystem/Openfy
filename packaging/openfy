@@ -1,0 +1,60 @@
+#!/bin/bash
+# Starts Openfy with a Java 17 or newer that has graphics (the default one may be too old or "headless").
+# What it says goes to ~/.local/state/openfy.log; when it can't start, a message says why.
+log="${XDG_STATE_HOME:-$HOME/.local/state}/openfy.log"
+mkdir -p "$(dirname "$log")"
+
+java_major() { # Java home -> major version, from its "release" file
+    local v
+    v=$(sed -n 's/^JAVA_VERSION="\([^"]*\)".*/\1/p' "$1/release" 2>/dev/null)
+    v=${v#1.}
+    echo "${v%%[.+_-]*}"
+}
+
+suitable() { # Java home -> success if Java 17+ with graphics support
+    local home=$1 major
+    [[ -x $home/bin/java ]] || return 1
+    major=$(java_major "$home")
+    [[ $major =~ ^[0-9]+$ ]] && (( major >= 17 )) || return 1
+    [[ -e $home/lib/libawt_xawt.so ]]
+}
+
+candidates=()
+[[ -n $JAVA_HOME ]] && candidates+=("$JAVA_HOME")
+if command -v java >/dev/null; then
+    default_java=$(readlink -f "$(command -v java)")
+    candidates+=("${default_java%/bin/java}")
+fi
+[[ -e /usr/lib/jvm/default ]] && candidates+=("$(readlink -f /usr/lib/jvm/default)")
+while IFS= read -r home; do
+    candidates+=("$home")
+done < <(for home in /usr/lib/jvm/*/; do
+             home=${home%/}
+             [[ -L $home ]] && continue
+             echo "$(java_major "$home") $home"
+         done | sort -rn | cut -d' ' -f2-)
+
+JAVA=
+for home in "${candidates[@]}"; do
+    if suitable "$home"; then
+        JAVA=$home/bin/java
+        break
+    fi
+done
+
+fail() {
+    echo "Openfy: $1" | tee -a "$log" >&2
+    if command -v kdialog >/dev/null; then kdialog --title Openfy --error "$1"
+    elif command -v zenity >/dev/null; then zenity --error --title Openfy --text "$1"
+    elif command -v notify-send >/dev/null; then notify-send -a Openfy "Openfy could not start" "$1"
+    fi
+    exit 1
+}
+[[ -n $JAVA ]] || fail "Openfy needs Java 17 or newer with graphics. Install Openfy again in the MCOS Store and it gets it."
+
+share=${OPENFY_SHARE:-/usr/share/openfy}
+java=("$JAVA" -Xmx700m --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED -cp "$share/lib/*" org.mcos.openfy.MainKt)
+[[ $1 == --* ]] && exec "${java[@]}" "$@"
+"${java[@]}" "$@" > >(tee "$log") 2>&1
+status=$?
+(( status == 0 || status == 130 || status == 143 )) || fail "Openfy stopped with an error ($status). Details: $log"

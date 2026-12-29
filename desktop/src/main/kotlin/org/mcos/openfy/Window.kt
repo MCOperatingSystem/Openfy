@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.mcos.openfy
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import java.awt.BorderLayout
+import java.awt.Color
+import java.awt.Component
+import java.awt.Dimension
+import java.awt.FlowLayout
+import java.awt.Insets
+import java.awt.KeyboardFocusManager
+import java.awt.Rectangle
+import java.awt.event.KeyEvent
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+import java.awt.image.BufferedImage
+import javax.swing.BorderFactory
+import javax.swing.JButton
+import javax.swing.JFrame
+import javax.swing.JPanel
+import javax.swing.JProgressBar
+import javax.swing.JScrollPane
+import javax.swing.JTextField
+import javax.swing.SwingUtilities
+import javax.swing.Timer
+import javax.swing.event.DocumentEvent
+import javax.swing.event.DocumentListener
+
+/** Does something slow away from the window's thread, and says it when it fails. */
+class Worker(private val app: App) {
+    private var job: Job? = null
+    val busy get() = job?.isActive == true
+    fun stop() { job?.cancel() }
+    /** (a newer job replaces the one before) */
+    fun <T> run(slow: () -> T, failed: () -> Unit = {}, after: Long = 0, then: (T) -> Unit) {
+        job?.cancel()
+        job = app.scope.launch {
+            delay(after)
+            val result = try { runInterruptible(Dispatchers.IO) { slow() } } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                App.log("Didn't work", e)
+                app.say(app.explain(e))
+                app.scope.launch { failed() }
+                return@launch
+            }
+            app.scope.launch { then(result) }
+        }
+    }
+}
+
+/** One screen. [refresh] is called whenever something changed while it's shown. */
+abstract class Screen(gap: Int = 0) {
+    val page = Page(gap)
+    val view: JScrollPane = page.scrolling()
+    open fun refresh() {}
+    open fun shown() {}
+    open fun left() {}
+}
+
+private const val LIKED = -1L
+private const val DOWNLOADS = -2L
+
+class Window(private val app: App) : JFrame("Openfy") {
+    private val main = JPanel(BorderLayout()).apply { isOpaque = false }
+    private val side = Column(2, Insets(18, 12, 12, 12))
+    private val lists = Column(2)
+    private val message = label()
+    private val messages = JPanel(FlowLayout(FlowLayout.CENTER, 0, 6)).apply {
+        isOpaque = false
+        isVisible = false
+        add(Box({ Theme.raised }, 999, BorderLayout(), 0).apply { border = BorderFactory.createEmptyBorder(8, 18, 8, 18); add(message) })
+    }
+    private val hide = Timer(5000) { messages.isVisible = false }.apply { isRepeats = false }
+    private val home = Home(app, this)
+    private val search = Search(app)
+    private var screen: Screen = home
+    private var fresh = false
+    private val bar: PlayerBar
+
+    init {
+        iconImages = listOf(16, 24, 32, 48, 64, 128, 256).map(::standInIcon)
+        contentPane.background = Theme.background
+        contentPane.layout = BorderLayout()
+        bar = PlayerBar(app) { if (screen is UpNext) show(home) else show(UpNext(app)) }
+        val left = JPanel(BorderLayout()).apply {
+            background = Theme.card
+            preferredSize = Dimension(210, 10)
+            add(side, BorderLayout.NORTH)
+            add(Page().apply { border = BorderFactory.createEmptyBorder(0, 12, 12, 12); add(lists) }.scrolling(), BorderLayout.CENTER)
+        }
+        contentPane.add(left, BorderLayout.WEST)
+        contentPane.add(JPanel(BorderLayout()).apply { isOpaque = false; add(main, BorderLayout.CENTER); add(messages, BorderLayout.SOUTH) }, BorderLayout.CENTER)
+        contentPane.add(bar, BorderLayout.SOUTH)
+        app.say = { message.text = it; messages.isVisible = true; messages.revalidate(); hide.restart(); App.log("says: $it") }
+        app.changed = { if (!fresh) { fresh = true; SwingUtilities.invokeLater { fresh = false; refresh() } } }
+
+        minimumSize = Dimension(780, 520)
+        size = Dimension(1040, 700)
+        setLocationRelativeTo(null)
+        app.settings.getProperty("window")?.split(" ")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 4 }?.let { (x, y, w, h) ->
+            val place = Rectangle(x, y, w, h)
+            // (not on a screen that isn't there any more)
+            if (java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.any { it.defaultConfiguration.bounds.intersection(place).let { i -> i.width > 200 && i.height > 200 } }) bounds = place
+        }
+        if (app.settings.getProperty("maximised") == "true") extendedState = MAXIMIZED_BOTH
+        defaultCloseOperation = DO_NOTHING_ON_CLOSE
+        addWindowListener(object : WindowAdapter() { override fun windowClosing(e: WindowEvent) = leave() })
+        // the space bar plays and pauses, except while typing or on a button
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher { e ->
+            val on = e.component
+            if (e.id != KeyEvent.KEY_PRESSED || e.keyCode != KeyEvent.VK_SPACE || !isActive || on is JTextField || on is JButton || on is SongRow || on is Entry) false
+            else { app.music.toggle(); true }
+        }
+        show(home)
+    }
+
+    fun leave() {
+        if (app.downloads.left > 0) return sure("Songs are still being downloaded. Close Openfy anyway?", "Close") { exit() }
+        exit()
+    }
+    private fun exit() {
+        if (extendedState and MAXIMIZED_BOTH == 0) app.settings["window"] = "$x $y $width $height"
+        app.settings["maximised"] = "${extendedState and MAXIMIZED_BOTH != 0}"
+        app.saveSettings()
+        dispose()
+        System.exit(0)
+    }
+
+    fun show(screen: Screen) {
+        this.screen.left()
+        this.screen = screen
+        main.removeAll()
+        main.add(screen.view, BorderLayout.CENTER)
+        screen.shown()
+        refresh()
+        main.revalidate()
+        main.repaint()
+    }
+    fun home() = show(home)
+    fun openList(id: Long) = show(ListScreen(app, this, id))
+
+    private fun refresh() {
+        screen.refresh()
+        bar.refresh()
+        val now = screen
+        fun entry(name: String, glyph: Glyph, on: Boolean, open: () -> Unit) = Entry(name, glyph, on, open)
+        side.show(listOf(
+            entry("Home", Icons.home, now is Home || now is QuizScreen) { show(home) },
+            entry("Search", Icons.search, now is Search) { show(search) },
+            entry("Liked songs", Icons.favorite, now is ListScreen && now.id == LIKED) { openList(LIKED) },
+            entry("Downloads", Icons.download, now is ListScreen && now.id == DOWNLOADS) { openList(DOWNLOADS) },
+        ), head = label("Openfy", "h1").apply { border = BorderFactory.createEmptyBorder(0, 10, 12, 0) })
+        lists.show(listOf(entry("New playlist", Icons.add, false) { askName("New playlist", "") { openList(app.library.newPlaylist(it).id) } }) +
+            app.library.playlists().reversed().map { l -> entry(l.name, Icons.queueMusic, now is ListScreen && now.id == l.id) { openList(l.id) } },
+            head = label("Playlists", colour = Theme.muted).apply { border = BorderFactory.createEmptyBorder(8, 10, 4, 0) })
+    }
+
+    /** (only when they changed: the one with the keyboard's focus stays) */
+    private fun Column.show(entries: List<Entry>, head: Component) {
+        val now = components.filterIsInstance<Entry>()
+        if (now.map { it.says } == entries.map { it.says }) return now.zip(entries).forEach { (a, b) -> a.become(b) }
+        removeAll()
+        add(head)
+        entries.forEach(::add)
+        revalidate()
+        repaint()
+    }
+
+    companion object {
+        /** A stand-in until the owner's own icon arrives: Google's Material icon "music_note" (Apache 2.0). */
+        fun standInIcon(size: Int): BufferedImage {
+            Window::class.java.getResource("/icon.png")?.let { url ->
+                val own = javax.imageio.ImageIO.read(url)
+                return BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).also { it.createGraphics().apply {
+                    setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC); drawImage(own, 0, 0, size, size, null); dispose() } }
+            }
+            return BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).also { it.createGraphics().apply {
+                setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                scale(size / 48.0, size / 48.0)
+                color = Color(0x1C221E)
+                fillRoundRect(0, 0, 48, 48, 12, 12)
+                color = Color(0x4FB077)
+                translate(8.0, 8.0)
+                scale(4 / 3.0, 4 / 3.0)
+                fill(Icons.musicNote.shape)
+                dispose()
+            } }
+        }
+    }
+}
+
+/** A line of the menu on the left. */
+class Entry(val says: String, glyph: Glyph, private var on: Boolean, private var open: () -> Unit) : Box({ null }, 12, BorderLayout(10, 0), 0) {
+    private var over = false
+    private val text = label(says)
+    init {
+        border = BorderFactory.createEmptyBorder(8, 10, 8, 10)
+        fill = { if (on) Theme.raised else if (over) Theme.line else null }
+        add(javax.swing.JLabel(glyph.icon(18) { if (on) Theme.accent else Theme.muted }), BorderLayout.WEST)
+        add(text, BorderLayout.CENTER)
+        pressable(says, { over = it; repaint() }) { open() }
+    }
+    fun become(other: Entry) { open = other.open; if (on != other.on) { on = other.on; repaint() } }
+}
+
+// -- Home
+private class Learned(val songs: Int, val likes: List<String>, val dislikes: List<String>)
+
+class Home(private val app: App, private val window: Window) : Screen(14) {
+    private val worker = Worker(app)
+    private val reading = Worker(app)
+    private var making = false
+    private var learned: Learned? = null
+    private var events = -1
+    private val know = note("")
+    private val make = button("Make one from what the DJ knows") {
+        making = true
+        refresh()
+        worker.run({ makePlaylist(app) }, { making = false; refresh() }) { making = false; refresh(); window.openList(it.id) }
+    }
+    private val wait = busy("Making your playlist. This takes about a minute.")
+    private val thinks = Column(2)
+    private val forget = button("Start the DJ over") { sure("The DJ forgets what you finished, skipped and rated. Your playlists, liked songs and downloads stay.", "Start over") { app.library.forgetTaste() } }
+
+    init {
+        page.add(Box().apply {
+            add(label("Your DJ", "h2"))
+            add(know)
+            add(row(button("Start the DJ", true, Icons.playArrow.icon(18) { Theme.onAccent }) { app.music.startDj() }))
+        })
+        page.add(Box().apply {
+            add(label("A playlist made for you", "h2"))
+            add(note("Rate some songs from 1 to 10 and the DJ makes a playlist of music you'll like."))
+            add(row(button("Find my taste", true) { window.show(QuizScreen(app, window)) }, make))
+            add(wait)
+        })
+        page.add(thinks)
+        page.add(row(forget))
+    }
+
+    override fun refresh() {
+        val now = app.library.events().size
+        if (now != events) {
+            events = now
+            reading.run({ app.library.taste().let { Learned(it.songs, it.words(true), it.words(false)) } }) { learned = it; draw() }
+        }
+        draw()
+    }
+
+    private fun draw() {
+        val l = learned
+        know.text = if (l == null || l.songs == 0) "Plays music and learns from what you skip." else "Learned from ${l.songs} ${if (l.songs == 1) "song" else "songs"} so far."
+        make.isVisible = !making && (l?.songs ?: 0) >= 5
+        wait.isVisible = making
+        forget.isVisible = (l?.songs ?: 0) > 0
+        val words = listOfNotNull(l?.likes?.takeIf { it.isNotEmpty() }?.let { "You like: " + it.joinToString(", ") },
+            l?.dislikes?.takeIf { it.isNotEmpty() }?.let { "Not your thing: " + it.joinToString(", ") })
+        if (thinks.components.drop(1).map { (it as javax.swing.JTextArea).text } != words) {
+            thinks.removeAll()
+            if (words.isNotEmpty()) { thinks.add(heading("What the DJ thinks")); words.forEach { thinks.add(note(it)) } }
+        }
+        page.revalidate()
+        page.repaint()
+    }
+}
+
+fun makePlaylist(app: App): Playlist = app.library.newPlaylist("Made for you", app.dj.playlist(25))
+
+/** A field to type a name into. [typed]: after every change, [enter]: with the Enter key. */
+fun searchField(hint: String, typed: (String) -> Unit = {}, enter: (String) -> Unit) = JTextField().apply {
+    name = hint
+    getAccessibleContext().accessibleName = hint
+    putClientProperty("JTextField.placeholderText", hint)
+    putClientProperty("JTextField.leadingIcon", Icons.search.icon(18) { Theme.muted })
+    putClientProperty("JTextField.showClearButton", true)
+    putClientProperty("FlatLaf.style", "margin: 8,10,8,10")
+    addActionListener { enter(text.trim()) }
+    document.addDocumentListener(object : DocumentListener {
+        override fun insertUpdate(e: DocumentEvent?) = typed(text.trim())
+        override fun removeUpdate(e: DocumentEvent?) = typed(text.trim())
+        override fun changedUpdate(e: DocumentEvent?) {}
+    })
+}
+
+// -- Search
+class Search(private val app: App) : Screen(10) {
+    private val worker = Worker(app)
+    private var found = listOf<Song>()
+    private val wait = busy("Searching…").apply { isVisible = false }
+    private val nothing = note("Nothing found.").apply { isVisible = false }
+    private val list = SongList(app)
+    private val field = searchField("Songs or artists") { search(it) }
+
+    init { page.add(field); page.add(wait); page.add(nothing); page.add(list) }
+
+    private fun search(words: String) {
+        if (words.isEmpty()) return
+        wait.isVisible = true
+        nothing.isVisible = false
+        worker.run({ app.source.search(words) }, { wait.isVisible = false }) {
+            wait.isVisible = false
+            found = it
+            nothing.isVisible = it.isEmpty()
+            refresh()
+            view.verticalScrollBar.value = 0
+        }
+    }
+    override fun shown() { SwingUtilities.invokeLater { field.requestFocusInWindow() } }
+    // (the DJ goes on after the song that was clicked)
+    override fun refresh() = list.show(found.map { s -> Line(s) { app.music.play(listOf(s)) } })
+}
+
+// -- a playlist, the liked songs, the downloads
+class ListScreen(private val app: App, private val window: Window, val id: Long) : Screen(6) {
+    private val title = label("", "h1")
+    private val empty = note("")
+    private var songs = listOf<Song>()
+    private val list = SongList(app)
+    private val edit = row(
+        button("Rename", icon = Icons.edit.icon(16)) { askName("Rename playlist", title.text) { app.library.rename(id, it) } },
+        button("Delete playlist", icon = Icons.delete.icon(16)) {
+            sure("Delete the playlist ${title.text}? Downloaded songs stay on your computer.", "Delete") { window.home(); app.library.deletePlaylist(id) }
+        })
+    private val folder = button("Open the folder") {
+        try { app.downloads.folder.mkdirs(); java.awt.Desktop.getDesktop().open(app.downloads.folder) } catch (e: Exception) { app.say("The songs are in ${app.downloads.folder.path}") }
+    }
+    private val save = button("Download all as MP3", icon = Icons.download.icon(16)) { app.downloads.start(songs) }
+    private val all = row(button("Play all", true, Icons.playArrow.icon(18) { Theme.onAccent }) { app.music.play(songs) }, button("Shuffle") { app.music.play(songs.shuffled()) }, save, folder)
+
+    init { page.add(title); page.add(all); page.add(edit); page.add(empty); page.add(list) }
+
+    override fun refresh() {
+        val playlist = if (id > 0) app.library.playlist(id) ?: return else null
+        title.text = playlist?.name ?: if (id == LIKED) "Liked songs" else "Downloads"
+        songs = when (id) {
+            LIKED -> app.library.liked()
+            DOWNLOADS -> app.library.songs(app.library.downloads().keys.reversed())
+            else -> app.library.songs(playlist!!.songs)
+        }
+        empty.isVisible = songs.isEmpty()
+        empty.text = when (id) {
+            LIKED -> "Songs you like with the heart are here."
+            DOWNLOADS -> "Songs you download are here, and in ${app.downloads.folder.path}."
+            else -> "Empty. Add songs with the three dots next to them."
+        }
+        all.isVisible = songs.isNotEmpty()
+        save.isVisible = id != DOWNLOADS
+        folder.isVisible = id == DOWNLOADS
+        edit.isVisible = playlist != null
+        list.show(songs.mapIndexed { i, s ->
+            Line(s, if (playlist != null) "Remove from this playlist" to { app.library.remove(id, s.id) } else null) { app.music.play(songs, i) }
+        })
+    }
+}
+
+// -- what comes next
+class UpNext(private val app: App) : Screen(6) {
+    private val none = note("The DJ is choosing…")
+    private val list = SongList(app)
+    init { page.add(label("Up next", "h1")); page.add(none); page.add(list) }
+    override fun refresh() {
+        val music = app.music
+        val next = if (music.quiz) emptyList() else music.queue.drop(music.index + 1)
+        none.isVisible = next.isEmpty()
+        none.text = if (music.song != null || music.choosing) "The DJ is choosing…" else "Nothing is playing."
+        list.show(next.mapIndexed { i, s ->
+            val at = music.index + 1 + i
+            Line(s, "Remove from the queue" to { music.removeAt(at) }, music.whys[s.id]?.let { "${s.artist} · $it" }) { music.jump(at) }
+        })
+    }
+}
+
+// -- Find my taste
+/** First the creators they like (it can be skipped), then songs to rate, then their playlist. */
+class QuizScreen(private val app: App, private val window: Window) : Screen(10) {
+    private val body = Column(10)
+    private val worker = Worker(app)
+    private var quiz: Quiz? = null
+    private var song: Song? = null
+    private var chosen = app.library.creators()
+    private var over = false
+
+    init {
+        page.add(label("Find my taste", "h1"))
+        page.add(body)
+        creators()
+    }
+
+    override fun left() { over = true; app.music.endQuiz(); worker.stop() }
+
+    private fun fill(vararg parts: Component) {
+        body.removeAll()
+        parts.forEach(body::add)
+        page.revalidate()
+        page.repaint()
+    }
+
+    private fun creators() {
+        val found = JPanel(Wrap()).apply { isOpaque = false }
+        val mine = JPanel(Wrap()).apply { isOpaque = false }
+        val like = note("You like:")
+        val wait = busy("Searching…").apply { isVisible = false }
+        lateinit var field: JTextField
+        val next = button("Next", true) { begin(chosen) }
+        fun draw(names: List<String>) {
+            found.removeAll()
+            for (n in names) if (n !in chosen) found.add(button(n, icon = Icons.add.icon(14)) { chosen = (chosen + n).distinct(); field.text = "" })
+            mine.removeAll()
+            for (n in chosen) mine.add(button(n, icon = Icons.close.icon(14)) { chosen = chosen - n; draw(names) }.apply { name = "Remove $n" })
+            like.isVisible = chosen.isNotEmpty()
+            next.isVisible = chosen.isNotEmpty()
+            page.revalidate()
+            page.repaint()
+        }
+        var suggestions = listOf<String>()
+        field = searchField("Type a name", typed = { words ->
+            if (words.length < 2) { worker.stop(); wait.isVisible = false; suggestions = emptyList(); draw(suggestions) }
+            else {
+                wait.isVisible = true
+                // (after they stop typing)
+                worker.run({ app.source.creators(words) }, { wait.isVisible = false }, 500) { wait.isVisible = false; suggestions = it; draw(it) }
+            }
+        }) { words -> if (words.isNotEmpty()) { chosen = (chosen + (suggestions.firstOrNull() ?: words)).distinct(); field.text = "" } }
+        fill(note("Which artists or creators do you like?"), field, wait, found, like, mine, row(next, button("Skip this question") { begin(emptyList()) }))
+        draw(suggestions)
+        SwingUtilities.invokeLater { field.requestFocusInWindow() }
+    }
+
+    private fun begin(names: List<String>) {
+        app.library.chooseCreators(names)
+        val q = Quiz(app.library, app.source, app.ear)
+        quiz = q
+        ask(q)
+    }
+
+    private fun progress(q: Quiz) = JProgressBar(0, Quiz.SONGS).apply { value = q.rated; preferredSize = Dimension(100, 6) }
+    private fun early(q: Quiz) = button("Make my playlist now") { make() }.apply { isVisible = q.enough }
+
+    private fun ask(q: Quiz) {
+        song = null
+        fill(progress(q), busy("Looking for the next song…"), row(early(q)))
+        worker.run(q::next, { if (!over) fill(progress(q), note("No song arrived."), row(button("Try again", true) { ask(q) }, early(q))) }) { s ->
+            if (over) return@run
+            song = s
+            app.music.preview(s)
+            fun rate(rating: Int?) {
+                if (song != s) return
+                song = null
+                // (on the app's own scope: leaving the screen doesn't lose the answer)
+                app.scope.launch(Dispatchers.IO) {
+                    q.rate(s, rating)
+                    app.scope.launch { if (!over) { if (q.done) make() else ask(q) } }
+                    if (rating != null) try { q.hear(s) } catch (e: Exception) { App.log("Couldn't listen to ${s.id}", e) }
+                }
+            }
+            val numbers = JPanel(java.awt.GridLayout(1, 10, 8, 0)).apply {
+                isOpaque = false
+                for (n in 1..10) add(button("$n") { rate(n) }.apply { putClientProperty("FlatLaf.style", "margin: 8,2,8,2") })
+            }
+            fill(progress(q),
+                JPanel(BorderLayout(18, 0)).apply {
+                    isOpaque = false
+                    add(Cover(160).apply { this.song = s }, BorderLayout.WEST)
+                    add(Column(4, Insets(30, 0, 0, 0)).apply { add(label(s.title, "h2")); add(label(s.artist, colour = Theme.muted)) }, BorderLayout.CENTER)
+                },
+                note("How much do you like it?", Theme.text), numbers, row(button("I can't say") { rate(null) }, early(q)))
+        }
+    }
+
+    private fun make() {
+        song = null
+        app.music.endQuiz()
+        fill(busy("Making your playlist. This takes about a minute."))
+        worker.run({ makePlaylist(app) }, { if (!over) fill(note("The playlist couldn't be made."), row(button("Try again", true) { make() })) }) {
+            if (over) return@run
+            window.openList(it.id)
+            app.music.play(app.library.songs(it.songs))
+        }
+    }
+}

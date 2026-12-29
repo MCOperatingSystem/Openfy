@@ -13,6 +13,7 @@ import os
 import random
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -31,24 +32,35 @@ GIVEN = []
 LOCK = threading.Lock()
 
 
-def audio(genre):
+def audio(genre, m4a=False):
     with LOCK:
-        return make(genre)
+        return make(genre, m4a)
 
 
 @functools.lru_cache(None)
-def make(genre):
-    path = os.path.join(FILES, f"{genre}.{'webm' if genre % 2 else 'm4a'}")
+def make(genre, m4a=False):
+    """[m4a]: always M4A in fragments with an index, as YouTube has it (that's what computers ask for)."""
+    webm = genre % 2 and not m4a
+    ready = os.path.join(os.environ.get("OPENFY_SOUNDS", ""), f"{genre}.fragments.m4a")
+    if m4a and os.path.exists(ready):
+        with open(ready, "rb") as f:
+            return f.read()
+    path = os.path.join(FILES, f"{genre}.{'webm' if webm else 'fragments.m4a' if m4a else 'm4a'}")
     tone = 110 * 2 ** (genre / 6)
     sound = f"aevalsrc='0.4*sin(2*PI*{tone}*t)*exp(-3*mod(t*{1 + genre % 4}\\,1))+0.1*sin(2*PI*{tone * 1.5}*t):d={SECONDS}:s=48000'"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", sound, "-ac", "2",
-                    *(["-c:a", "libopus"] if genre % 2 else ["-c:a", "aac", "-movflags", "+faststart"]), "-b:a", "128k", path], check=True)
+                    *(["-c:a", "libopus"] if webm else ["-c:a", "aac", "-movflags", "+dash+global_sidx", "-frag_duration", "10000000"] if m4a
+                      else ["-c:a", "aac", "-movflags", "+faststart"]), "-b:a", "128k", path], check=True)
     with open(path, "rb") as f:
         return f.read()
 
 
 @functools.lru_cache(None)
 def cover(genre):
+    ready = os.path.join(os.environ.get("OPENFY_SOUNDS", ""), f"{genre}.jpg")
+    if os.path.exists(ready):
+        with open(ready, "rb") as f:
+            return f.read()
     path = os.path.join(FILES, f"{genre}.jpg")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=0x{(genre * 9377 + 0x305070) & 0xffffff:06x}:s=320x180", "-frames:v", "1", path], check=True)
     with open(path, "rb") as f:
@@ -73,6 +85,7 @@ class Pretend(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
         what, q = url.path.strip("/"), urllib.parse.parse_qs(url.query).get("q", [""])[0]
+        m4a = "kind=m4a" in url.query
         songs = list(SONGS.values())
         if what == "search":
             words = q.lower().split()
@@ -84,21 +97,21 @@ class Pretend(http.server.BaseHTTPRequestHandler):
         elif what == "similar":
             out = [s for i, s in SONGS.items() if i[1:3] == q[1:3]][:20] + random.sample(songs, 5)
         elif what == "audio":
-            out = [f"http://{self.headers['Host']}/file?q={q}&t={time.time()}"]
+            out = [f"http://{self.headers['Host']}/file?q={q}&t={time.time()}{'&kind=m4a' if m4a else ''}"]
             GIVEN.append(out[0])
         elif what == "cover":
             return self.send(200, cover(int(q[1:3])), "image/jpeg")
         elif what == "file":
             if any(self.path in e for e in EXPIRED):
                 return self.send(403, b"")
-            data = audio(int(q[1:3]))
+            data = audio(int(q[1:3]), m4a)
             asked = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
             if not asked or int(asked[2]) - int(asked[1]) >= 1 << 20:
                 return self.send(400, b"ask for pieces")
             a, b = int(asked[1]), min(int(asked[2]), len(data) - 1)
             if a >= len(data):
                 return self.send(416, b"")
-            return self.send(206, data[a:b + 1], "audio/webm" if int(q[1:3]) % 2 else "audio/mp4", Content_Range=f"bytes {a}-{b}/{len(data)}")
+            return self.send(206, data[a:b + 1], "audio/webm" if int(q[1:3]) % 2 and not m4a else "audio/mp4", Content_Range=f"bytes {a}-{b}/{len(data)}")
         else:
             return self.send(404, b"")
         self.send(200, json.dumps(out).encode())
@@ -115,5 +128,17 @@ def serve(port=8765):
     return Server(("0.0.0.0", port), Pretend)
 
 
+def prepare(folder):
+    """All sounds and covers as files, for computers without FFmpeg (they find them with OPENFY_SOUNDS)."""
+    os.makedirs(folder, exist_ok=True)
+    for genre in range(len(GENRES)):
+        for name, what in ((f"{genre}.fragments.m4a", audio(genre, True)), (f"{genre}.jpg", cover(genre))):
+            with open(os.path.join(folder, name), "wb") as f:
+                f.write(what)
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--prepare"]:
+        prepare(sys.argv[2])
+        raise SystemExit
     serve().serve_forever()

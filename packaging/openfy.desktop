@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Openfy
+GenericName=Music Player
+Comment=Music from YouTube, with a small AI as your DJ
+Exec=openfy
+Icon=openfy
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;songs;youtube;dj;playlist;mp3;
+StartupWMClass=openfy

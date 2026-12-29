@@ -4,6 +4,8 @@ package org.mcos.openfy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Base64
 
 /** Something the person did with a song. */
@@ -14,7 +16,7 @@ data class Event(val song: String, val what: What, val value: Double, val time: 
 
 data class Playlist(val id: Long, val name: String, val songs: List<String>)
 
-/** Everything Openfy remembers, in one file on the phone. Safe to use from several threads. */
+/** Everything Openfy remembers, in one file. Safe to use from several threads. */
 class Library(private val file: File, private val now: () -> Long = System::currentTimeMillis) {
     private val songs = LinkedHashMap<String, Song>()
     private val sounds = HashMap<String, FloatArray>()
@@ -134,8 +136,9 @@ class Library(private val file: File, private val now: () -> Long = System::curr
         // written beside it first, so that a crash never leaves half a file
         val new = File(file.path + ".new")
         new.writeText(out.toString())
-        if (file.exists()) file.renameTo(File(file.path + ".old"))
-        check(new.renameTo(file)) { "Openfy could not save your library" }
+        // (File.renameTo doesn't replace files on Windows)
+        if (file.exists()) Files.move(file.toPath(), File(file.path + ".old").toPath(), StandardCopyOption.REPLACE_EXISTING)
+        Files.move(new.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 
     private fun load(from: File): Boolean {
