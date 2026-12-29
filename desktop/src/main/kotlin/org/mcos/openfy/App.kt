@@ -25,12 +25,19 @@ class App(data: File = Computer.data, cache: File = Computer.cache, music: File 
     val source: Source = Steady(System.getProperty("openfy.source")?.let(::Pretend) ?: YouTube(aac = true))
     val files = SongFiles(File(cache, "songs"), source)
     val ear = ComputerEar(files)
-    val library = Library(File(data, "library.json")).also { it.changed = { scope.launch { changed(); downloads.sync() } } }
+    val library = Library(File(data, "library.json")).also { it.changed = { scope.launch { changed(); downloads.sync(); sync.soon() } } }
     private val djs = HashMap<Long, Dj>()
     /** The DJ of the mood they're in. */
     val dj: Dj get() = synchronized(djs) { val mood = library.mood; djs.getOrPut(mood) { Dj(library, source, ear, mood = mood) } }
     val music = Music(this)
     val downloads = Downloads(this, File(music, "Openfy"))
+
+    /** The same library on their phone. (openfy.phone: where the tests' phone is) */
+    val sync: SyncComputer = SyncComputer(library, File(data, "sync.json"), Computer.name, places = { System.getProperty("openfy.phone")?.split(",") ?: neighbours() }).also {
+        it.log = { what, e -> log(what, e) }
+        it.changed = { scope.launch { changed() } }
+        it.moodGone = { scope.launch { this@App.music.moodChanged() } }
+    }
 
     init {
         // (and for songs that couldn't be downloaded, or an internet that came back)

@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -96,6 +97,23 @@ def tap(*words, **kw):
     touch(see(*words, **kw))
 
 
+def write(field, words):
+    """Types into a field (again, when a slow emulator wasn't ready for it: then letters are missing)."""
+    for _ in range(3):
+        tap(field)
+        adb("shell", "input", "text", words.replace(" ", "%s"))
+        end = time.time() + 15
+        while time.time() < end:
+            now = [t for t, _ in screen()]
+            if words in now:
+                return
+            time.sleep(0.5)
+        print(f"{words} isn't in {field}: {now}", flush=True)
+        part = max((t for t in now if t and t != field and set(t) <= set(words)), key=len, default="")
+        adb("shell", "input", "keyevent", "123", *["67"] * len(part))  # (the end, and back)
+    raise AssertionError(f"Couldn't type {words}")
+
+
 def go(button, there):
     """Presses a button that leads to another screen (again, like a person, when a slow emulator missed it)."""
     for _ in range(3):
@@ -162,8 +180,7 @@ def main():
 
     print("The quiz: a creator, then ratings (loves techno and blues)", flush=True)
     tap("Find my taste")
-    tap("Type a name")
-    adb("shell", "input", "text", "Blues")
+    write("Type a name", "Blues")
     tap("Blues artist 0")
     see("Remove Blues artist 0", "You like:")
     shot("2-creators")
@@ -246,8 +263,7 @@ def main():
     print("Search, heart and MP3", flush=True)
     tap("Close the player")
     go("Search", "Songs or artists")
-    tap("Songs or artists")
-    adb("shell", "input", "text", "Jazz%ssong%s12")
+    write("Songs or artists", "Jazz song 12")
     adb("shell", "input", "keyevent", "66")
     tap("More for Jazz song 12")
     tap("Like")
@@ -272,8 +288,7 @@ def main():
     tap("More for Jazz song 12")
     tap("Add to playlist")
     tap("New playlist")
-    tap("Name")
-    adb("shell", "input", "text", "Evening")
+    write("Name", "Evening")
     tap("Save")
     until("the playlist", lambda: any(p["name"] == "Evening" for p in library()["playlists"]))
     adb("shell", "input", "keyevent", "4") if any("keyboard" in t.lower() for t, _ in screen()) else None
@@ -306,10 +321,9 @@ def main():
     adb("shell", "input", "keyevent", "4")
     go("Home", "Start the DJ")
     tap("Create a new mood")
-    tap("Name")
-    adb("shell", "input", "text", "Party")
+    write("Name", "Party")
     tap("Save")
-    until("the new mood", lambda: library().get("mood") == 1)
+    until("the new mood", lambda: library().get("mood", 0) > 1 << 32)
     adb("shell", "input", "keyevent", "4") if any("keyboard" in t.lower() for t, _ in screen()) else None
     see("Your DJ for Party")
     see("This DJ knows nothing*")
@@ -317,6 +331,43 @@ def main():
     tap("Main")
     until("the first mood again", lambda: library().get("mood") == 0)
     see("Learned from*")
+
+    print("In sync with a computer", flush=True)
+    home = tempfile.mkdtemp()
+    adb("forward", "tcp:47823", "tcp:47823")
+    with open(os.path.join(home, "log.txt"), "w") as log:
+        computer = subprocess.Popen(["java", "-jar", os.path.join(APKS, "computer.jar"), home], stdout=log, stderr=subprocess.STDOUT)
+    said = lambda: open(os.path.join(home, "log.txt")).read()
+    theirs = lambda: json.load(open(os.path.join(home, "library.json")))
+    try:
+        # (it's further down on Home)
+        for _ in range(5):
+            if any(t == "Sync with your computer" for t, _ in screen()):
+                break
+            adb("shell", "input", "swipe", "500", "1500", "500", "700", "300")
+            time.sleep(1)
+        go("Sync with your computer", "Does Test computer show this number?")
+        number = until("the computer's number", lambda: re.search(r"NUMBER (\d{6})", said()))[1]
+        see(f"{number[:3]} {number[3:]}")
+        shot("8-sync-number")
+        tap("Yes, it's the same")
+        see("In sync")
+        shot("8-sync")
+        names = lambda lib: {p["name"] for p in lib["playlists"]}
+        until("both have the same playlists", lambda: names(library()) == names(theirs()) >= {"Evening", "Made for you", "From the computer"})
+        assert {m["name"] for m in theirs()["moods"]} == {"Main", "Party"}, theirs()["moods"]
+        until("both know the same", lambda: {tuple(e) for e in theirs()["events"]} == {tuple(e) for e in library()["events"]})
+        assert sum(bool(s["sound"]) for s in theirs()["songs"]) >= 8
+        # what's done on the phone now gets to the computer by itself
+        go("Library", "From the computer")
+        tap("From the computer")
+        tap("More for Computer song")
+        tap("Rate from 1 to 10")
+        tap("10")
+        until("the rating on the computer", lambda: any(e[0] == "computer001" and e[1] == "RATED" and e[2] == 10 for e in theirs()["events"]))
+    finally:
+        computer.kill()
+        print(said()[-3000:], flush=True)
 
     print("Without internet, and after a restart", flush=True)
     adb("shell", "am", "force-stop", APP)
@@ -339,8 +390,7 @@ def real():
     adb("shell", "am", "start", "-W", "-n", f"{app}/.MainActivity")
     see("Start the DJ")
     go("Search", "Songs or artists")
-    tap("Songs or artists")
-    adb("shell", "input", "text", "daft%spunk%sone%smore%stime")
+    write("Songs or artists", "daft punk one more time")
     adb("shell", "input", "keyevent", "66")
     try:
         see("Daft Punk*", timeout=40)

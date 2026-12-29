@@ -20,7 +20,7 @@ import pretend
 
 
 def run(command, which, tour, shots, env, source):
-    options = [f"-Dopenfy.source={source}", f"-javaagent:{tour}={shots}|{which}"]
+    options = [f"-Dopenfy.source={source}", "-Dopenfy.phone=127.0.0.1", f"-javaagent:{tour}={shots}|{which}"]
     if not os.environ.get("OPENFY_SOUND"):
         options.append("-Dopenfy.silent=1")
     log = os.path.join(shots, f"{which}.log")

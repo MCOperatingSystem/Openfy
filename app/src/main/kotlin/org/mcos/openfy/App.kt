@@ -37,10 +37,22 @@ class App : Application() {
     /** What's being downloaded: song id to how much is done (0 to 1). */
     var downloading by mutableStateOf(mapOf<String, Float>())
 
+    /** The same library on their computers. */
+    lateinit var sync: SyncPhone
+        private set
+    /** Goes up when something about [sync] changes. */
+    var syncs by mutableIntStateOf(0)
+        private set
+
     override fun onCreate() {
         super.onCreate()
         library = Library(File(filesDir, "library.json"))
         library.changed = { scope.launch { changes++; DownloadService.sync(this@App) } }
+        val name = android.provider.Settings.Global.getString(contentResolver, "device_name") ?: android.os.Build.MODEL ?: "your phone"
+        sync = SyncPhone(library, File(filesDir, "sync.json"), name)
+        sync.log = { what, e -> android.util.Log.i("Openfy", what, e) }
+        sync.changed = { scope.launch { syncs++ } }
+        sync.moodGone = { scope.launch { music.moodChanged() } }
         // (also when the internet comes back, or stops costing data)
         network.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             private var free: Boolean? = null

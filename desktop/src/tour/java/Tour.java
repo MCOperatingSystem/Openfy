@@ -192,6 +192,36 @@ public class Tour {
         until("it learns", 30, () -> shows("Learned from 1 song"));
         press("Mood Main", 10);
         until("the first DJ still knows everything", 10, () -> shows("Your DJ for Main") && shows("Learned from") && !shows("Learned from 1 song"));
+
+        // a phone (Openfy's own code for phones, with a library of its own)
+        File folder = Files.createTempDirectory("phone").toFile();
+        org.mcos.openfy.Library theirs = new org.mcos.openfy.Library(new File(folder, "library.json"), System::currentTimeMillis);
+        org.mcos.openfy.Song song = new org.mcos.openfy.Song("fromphone01", "Phone song", "Phone artist", 100, "", null);
+        theirs.newPlaylist("From the phone", List.of(song), false);
+        org.mcos.openfy.SyncPhone phone = new org.mcos.openfy.SyncPhone(theirs, new File(folder, "sync.json"), "Test phone", 47823);
+        press("Sync with phone", 10);
+        until("looking for it", 10, () -> shows("Looking for your phone"));
+        sleep(500);
+        picture("9-sync-looking");
+        phone.startMeeting();
+        until("the number", 20, () -> phone.getMeeting() instanceof org.mcos.openfy.Meeting.Compare && has("The number"));
+        String number = ((org.mcos.openfy.Meeting.Compare) phone.getMeeting()).getNumber();
+        check(((JLabel) find("The number")).getText().replace(" ", "").equals(number), "Another number than " + number);
+        sleep(300);
+        picture("9-sync-number");
+        press("Yes, it's the same", 10);
+        until("waiting for the phone", 10, () -> shows("Now press Yes on Test phone too"));
+        phone.compared(true);
+        until("both the same", 30, () -> shows("In sync") && has("From the phone") && theirs.playlists().stream().anyMatch(l -> l.getName().equals("Road trip")));
+        check(theirs.moods().size() == 2 && theirs.liked().size() == 1, "Moods or hearts are missing");
+        press("From the phone", 10);
+        press("More for Phone song", 10);
+        press("Rate from 1 to 10\u2026", 10);
+        press("10", 10);
+        until("the rating on the phone", 30, () -> Integer.valueOf(10).equals(theirs.rating("fromphone01", 0)));
+        press("Sync with phone", 10);
+        sleep(300);
+        picture("9-sync");
     }
 
     /** Started again, without the internet: everything is still there, and the MP3 plays. */
@@ -304,7 +334,7 @@ public class Tour {
             java.awt.Graphics2D g = i.createGraphics();
             g.scale(2, 2);
             main.printAll(g);
-            for (Window w : Window.getWindows()) if (w.isShowing() && w instanceof java.awt.Dialog) { g.translate(w.getX() - main.getX(), w.getY() - main.getY()); w.printAll(g); }
+            for (Window w : Window.getWindows()) if (w.isShowing() && (w instanceof java.awt.Dialog || w.getClass().getName().contains("HeavyWeight"))) { g.translate(w.getX() - main.getX(), w.getY() - main.getY()); w.printAll(g); }
             g.dispose();
             return i;
         });

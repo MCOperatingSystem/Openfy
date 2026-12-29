@@ -12,7 +12,9 @@ Music from YouTube on your phone and your computer, with a small AI DJ that lear
 - Search and liked songs. Any song can be rated from 1 to 10 at any time, while it plays or in a list, and the DJ learns it at once.
 - On the phone it plays with the screen off, with the buttons on the lock screen and on headphones. On Linux the media keys and the player in the panel work.
 
-There is no account. What you listen to and what the DJ learned stay on your device.
+- **Sync** between a phone and computers: press Sync on both, check that both show the same number, done. From then on playlists, liked songs, ratings, moods and what the DJs learned are the same on both, whenever Openfy is open on both in the same network.
+
+There is no account. What you listen to and what the DJ learned stay on your devices: they sync directly with each other, encrypted (`core/.../Sync.kt`).
 
 ## The AI
 

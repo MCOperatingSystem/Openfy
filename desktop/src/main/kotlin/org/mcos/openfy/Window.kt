@@ -155,6 +155,7 @@ class Window(private val app: App) : JFrame("Openfy") {
             entry("Search", Icons.search, now is Search) { show(search) },
             entry("Liked songs", Icons.favorite, now is ListScreen && now.id == LIKED) { openList(LIKED) },
             entry("Downloads", Icons.download, now is ListScreen && now.id == DOWNLOADS) { openList(DOWNLOADS) },
+            entry("Sync with phone", Icons.sync, now is SyncScreen) { show(SyncScreen(app)) },
         ), head = label("Openfy", "h1").apply { border = BorderFactory.createEmptyBorder(0, 10, 12, 0) })
         lists.show(listOf(entry("New playlist", Icons.add, false) { askName("New playlist", "") { openList(app.library.newPlaylist(it).id) } }) +
             app.library.playlists().reversed().map { l -> entry(l.name, Icons.queueMusic, now is ListScreen && now.id == l.id) { openList(l.id) } },

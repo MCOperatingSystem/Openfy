@@ -48,6 +48,7 @@ tasks.register<Sync>("stage") {
 
 // The test that uses the installed app like a person (tests/desktop.py): out/tour.jar
 val tour = sourceSets.create("tour")
+dependencies { "tourCompileOnly"(project(":core")) }  // (for its pretend phone)
 tasks.register<Jar>("tour") {
     from(tour.output)
     archiveFileName.set("tour.jar")

@@ -94,14 +94,16 @@ fun Openfy() {
     var list by rememberSaveable { mutableStateOf<Long?>(null) }
     var player by rememberSaveable { mutableStateOf(false) }
     var quiz by rememberSaveable { mutableStateOf(false) }
+    var sync by rememberSaveable { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { app.messages.collectLatest { snack.showSnackbar(it) } }
-    fun open(id: Long) { tab = Tab.LIBRARY; list = id; quiz = false; player = false }
+    fun open(id: Long) { tab = Tab.LIBRARY; list = id; quiz = false; sync = false; player = false }
 
-    BackHandler(player || quiz || list != null || tab != Tab.HOME) {
+    BackHandler(player || quiz || sync || list != null || tab != Tab.HOME) {
         when {
             player -> player = false
             quiz -> { quiz = false; app.music.endQuiz() }
+            sync -> sync = false
             list != null -> list = null
             else -> tab = Tab.HOME
         }
@@ -112,7 +114,7 @@ fun Openfy() {
             if (!player && !quiz) Column {
                 if (app.music.song != null || app.music.choosing) MiniPlayer { player = true }
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                    for (t in Tab.entries) NavigationBarItem(tab == t, { list = null; tab = t }, { Icon(t.icon, null) }, label = { Text(t.title) })
+                    for (t in Tab.entries) NavigationBarItem(tab == t, { list = null; sync = false; tab = t }, { Icon(t.icon, null) }, label = { Text(t.title) })
                 }
             }
         },
@@ -121,7 +123,8 @@ fun Openfy() {
             when {
                 quiz -> QuizScreen(leave = { quiz = false; app.music.endQuiz() }, open = ::open)
                 player -> PlayerScreen { player = false }
-                tab == Tab.HOME -> HomeScreen(startQuiz = { quiz = true }, open = ::open, showPlayer = { player = true })
+                sync -> SyncScreen { sync = false }
+                tab == Tab.HOME -> HomeScreen(startQuiz = { quiz = true }, open = ::open, showPlayer = { player = true }, showSync = { sync = true })
                 tab == Tab.SEARCH -> SearchScreen()
                 list != null -> ListScreen(list!!) { list = null }
                 else -> LibraryScreen { list = it }
@@ -158,7 +161,7 @@ fun PlayButton(modifier: Modifier = Modifier) {
 private class Learned(val songs: Int, val likes: List<String>, val dislikes: List<String>)
 
 @Composable
-private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: () -> Unit) {
+private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: () -> Unit, showSync: () -> Unit) {
     val app = LocalContext.current.app
     val worker = rememberWorker()
     var forget by remember { mutableStateOf(false) }
@@ -202,6 +205,12 @@ private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: 
                 if (l.likes.isNotEmpty()) Note("You like: " + l.likes.joinToString(", "))
                 if (l.dislikes.isNotEmpty()) Note("Not your thing: " + l.dislikes.joinToString(", "))
             }
+        }
+        app.syncs
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp).clickable(onClick = showSync).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            val computers = app.sync.devices
+            Text("Sync with your computer")
+            Text(if (computers.isEmpty()) "The same playlists, ratings and moods on both" else "Connected with ${computers.joinToString(", ") { it.name }}", color = muted, style = MaterialTheme.typography.bodyMedium)
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
