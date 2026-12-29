@@ -89,13 +89,15 @@ class DjTest {
             val quiz = Quiz(lib, world, world, Random(seed))
             val loves = setOf("Blues", "Rock", "Classical")
             val asked = ArrayList<String>()
-            while (!quiz.done) {
+            while (quiz.rated < 15) {
                 val s = quiz.next()
                 asked += world.genreOf(s)
                 quiz.rate(s, if (world.genreOf(s) in loves) 9 else 3)
                 quiz.hear(s)
             }
-            assertTrue("different genres: $asked", asked.toSet().size >= 12)
+            assertTrue("different genres: $asked", asked.toSet().size >= 10)
+            // (a second song before a genre is loved or hated)
+            assertTrue("twice: $asked", asked.groupingBy { it }.eachCount().values.count { it > 1 } >= 2)
             assertTrue("Blues" in asked)
             val list = Dj(lib, world, world, Random(seed)).playlist(25)
             assertEquals(25, list.map { it.key }.toSet().size)
@@ -103,6 +105,48 @@ class DjTest {
         }
         println("share of the playlist they like: $good")
         assertTrue("$good", good.average() > 0.6)
+    }
+
+    @Test fun `one rated song doesn't decide about a whole genre`() {
+        fun share(rating: Int, songs: Int) = (1L..8L).map { seed ->
+            val world = World(seed)
+            val lib = library(File(folder.root, "one$rating-$songs-$seed.json"))
+            // the first songs of the quiz: Mozart or not, some rock, the rest so-so
+            Genres.ALL.take(12).forEachIndexed { i, g ->
+                val mine = world.songs.filter { world.genreOf(it) == g.name }.shuffled(Random(seed)).take(if (g.name == "Classical") songs else 1)
+                for (s in mine) {
+                    lib.happened(s.copy(genre = g.name), What.RATED, if (g.name == "Classical") rating.toDouble() else if (g.name == "Rock") 8.0 else 3.0 + i % 4)
+                    lib.heard(s.copy(genre = g.name), world.listen(s))
+                }
+            }
+            val list = Dj(lib, world, world, Random(seed)).playlist(25)
+            assertEquals(25, list.size)
+            list.count { world.genreOf(it) == "Classical" }
+        }
+        val liked = share(10, 1)
+        val loved = share(10, 6)
+        val not = share(2, 1)
+        println("classical songs of 25 after one 10: $liked, after six: $loved, after one 2: $not")
+        assertTrue("$liked", liked.all { it in 1..8 })
+        assertTrue("$loved", loved.average() > liked.average() * 1.5)
+        assertTrue("$not", not.all { it <= 3 })
+    }
+
+    @Test fun `the quiz goes on for as long as they want`() {
+        val world = World()
+        val lib = library()
+        lib.chooseCreators(listOf("Blues artist 3"))
+        fun ask(quiz: Quiz, times: Int) = (1..times).map {
+            assertEquals(it > 8, quiz.enough)
+            quiz.next().also { s -> quiz.rate(s, if (world.genreOf(s) == "Blues") 9 else 3); quiz.hear(s) }
+        }
+        val asked = ask(Quiz(lib, world, world, Random(1)), 150)
+        // another time, it doesn't start with the same songs again
+        val all = asked + ask(Quiz(lib, world, world, Random(1)), 20)
+        assertEquals(170, all.map { it.key }.toSet().size)
+        val late = asked.drop(15).map(world::genreOf)
+        println("asked later: ${late.toSet().size} genres, ${late.count { it == "Blues" }} of ${late.size} the one they love")
+        assertTrue(late.toSet().size > 10 && late.count { it == "Blues" } > 15)
     }
 
     @Test fun `never plays what was skipped, or the same twice in a row`() {

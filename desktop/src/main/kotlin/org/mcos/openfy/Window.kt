@@ -437,8 +437,11 @@ class QuizScreen(private val app: App, private val window: Window) : Screen(10) 
         ask(q)
     }
 
-    private fun progress(q: Quiz) = JProgressBar(0, Quiz.SONGS).apply { value = q.rated; preferredSize = Dimension(100, 6) }
-    private fun early(q: Quiz) = button("Make my playlist now") { make() }.apply { isVisible = q.enough }
+    private fun progress(q: Quiz) = Column(6).apply {
+        if (!q.enough) add(JProgressBar(0, Quiz.ENOUGH).apply { value = q.rated; preferredSize = Dimension(100, 6) })
+        add(note(q.progress))
+    }
+    private fun early(q: Quiz) = button("Make my playlist now", true) { make() }.apply { isVisible = q.enough }
 
     private fun ask(q: Quiz) {
         song = null
@@ -453,7 +456,7 @@ class QuizScreen(private val app: App, private val window: Window) : Screen(10) 
                 // (on the app's own scope: leaving the screen doesn't lose the answer)
                 app.scope.launch(Dispatchers.IO) {
                     q.rate(s, rating)
-                    app.scope.launch { if (!over) { if (q.done) make() else ask(q) } }
+                    app.scope.launch { if (!over) { ask(q) } }
                     if (rating != null) try { q.hear(s) } catch (e: Exception) { App.log("Couldn't listen to ${s.id}", e) }
                 }
             }

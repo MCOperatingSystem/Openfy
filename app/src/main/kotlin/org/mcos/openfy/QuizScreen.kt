@@ -121,11 +121,12 @@ private fun Rating(quiz: Quiz, done: () -> Unit) {
         app.scope.launch {
             kotlinx.coroutines.withContext(Dispatchers.IO) { quiz.rate(s, rating) }
             launch(Dispatchers.IO) { if (rating != null) try { quiz.hear(s) } catch (e: Exception) { android.util.Log.w("Openfy", "Couldn't listen", e) } }
-            if (quiz.done) done() else turn++
+            turn++
         }
     }
     turn  // (the counts below change with it)
-    LinearProgressIndicator({ quiz.rated / Quiz.SONGS.toFloat() }, Modifier.fillMaxWidth().padding(16.dp))
+    if (!quiz.enough) LinearProgressIndicator({ quiz.rated / Quiz.ENOUGH.toFloat() }, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp))
+    Note(quiz.progress)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val s = song
         if (failed) {
@@ -143,7 +144,7 @@ private fun Rating(quiz: Quiz, done: () -> Unit) {
             }
             TextButton({ rate(null) }) { Text("I can't say") }
         }
-        if (quiz.enough) OutlinedButton(done) { Text("Make my playlist now") }
+        if (quiz.enough) Button(done, Modifier.padding(vertical = 8.dp)) { Text("Make my playlist now") }
     }
 }
 

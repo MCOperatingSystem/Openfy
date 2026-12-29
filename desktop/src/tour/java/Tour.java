@@ -130,12 +130,13 @@ public class Tour {
         type("Type a name", "Jazz");
         press("Jazz artist 1", 30);
         press("Next", 10);
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < 18; i++) {
             until("a song to rate", 60, () -> has("7"));
             if (i == 0) { until("its sound", 30, () -> has("Pause") && position() > 300); sleep(1000); picture("5-rate"); }
             press(i == 2 ? "I can't say" : shows("Jazz") ? "10" : "3", 10);
             sleep(400);
         }
+        picture("5-rate-more");
         press("Make my playlist now", 60);
         until("the playlist", 200, () -> has("Play all") && rows().size() >= 20 && has("Made for you"));
         until("the playlist's music", 60, () -> has("Pause") && position() > 10);
