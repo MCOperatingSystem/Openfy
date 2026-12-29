@@ -162,7 +162,8 @@ def main():
     asked = []
     for n in range(8):
         see("How much do you like it?")
-        title = next(t for t, _ in screen() if re.fullmatch(r".+ song \d+", t))
+        # (looked at once more until it's there: a slow emulator sometimes says nothing about its screen)
+        title = until("a song's name", lambda: next((t for t, _ in screen() if re.fullmatch(r".+ song \d+", t)), None))
         asked.append(title.split(" song ")[0])
         if n == 1:
             until("the song plays", playing)
