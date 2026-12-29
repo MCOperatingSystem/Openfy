@@ -42,12 +42,13 @@ class SongSound(context: Context, private val source: Source) {
 
     /** Asks YouTube piece by piece: it sends whole files only as slowly as they play. */
     private inner class FromTheWeb(private val piece: Long) : DataSource {
-        private val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(15000).setReadTimeoutMs(15000)
+        private val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(8000).setReadTimeoutMs(10000)
             .setAllowCrossProtocolRedirects(true).createDataSource()
         private var spec: DataSpec? = null
         private var at = 0L
         private var end = 0L
         private var pieceEnd = 0L
+        private var cuts = 0
 
         override fun addTransferListener(listener: TransferListener) = http.addTransferListener(listener)
         override fun getUri(): Uri? = spec?.uri
@@ -65,14 +66,20 @@ class SongSound(context: Context, private val source: Source) {
             val id = spec!!.uri.schemeSpecificPart
             val want = minOf(piece, end - at)
             fun ask() = http.open(DataSpec.Builder().setUri(address(id)).setPosition(at).setLength(want).build())
-            val got = try {
-                ask()
-            } catch (e: HttpDataSource.InvalidResponseCodeException) {
+            // YouTube refuses now and then, or stops in the middle: another address of the same song often works
+            var turn = 0
+            var got = 0L
+            while (true) try {
+                got = ask()
+                break
+            } catch (e: IOException) {
                 http.close()
-                if (e.responseCode == 416) throw androidx.media3.datasource.DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
-                // the address is too old: ask for a new one, once
-                addresses.remove(id)
-                ask()
+                val refused = e is HttpDataSource.InvalidResponseCodeException
+                if (refused && (e as HttpDataSource.InvalidResponseCodeException).responseCode == 416) throw androidx.media3.datasource.DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
+                if (++turn >= TRIES) throw e
+                // (what's slow may only be slow: the same address gets a second chance)
+                if (refused || turn > 1) addresses.remove(id)
+                try { Thread.sleep(300L * turn) } catch (i: InterruptedException) { throw java.io.InterruptedIOException() }
             }
             // "bytes 0-1048575/3456789": the last number is the whole size
             val whole = http.responseHeaders.entries.firstOrNull { it.key.equals("Content-Range", true) }?.value?.firstOrNull()
@@ -87,7 +94,13 @@ class SongSound(context: Context, private val source: Source) {
             if (at >= end) return C.RESULT_END_OF_INPUT
             if (at >= pieceEnd) { http.close(); openPiece() }
             val n = http.read(buffer, offset, minOf(length.toLong(), pieceEnd - at).toInt())
-            if (n == C.RESULT_END_OF_INPUT) throw IOException("The connection was cut off")
+            // (cut off: ask for the rest)
+            if (n == C.RESULT_END_OF_INPUT) {
+                if (++cuts > TRIES) throw IOException("The connection was cut off")
+                http.close()
+                openPiece()
+                return read(buffer, offset, length)
+            }
             at += n
             return n
         }
@@ -95,6 +108,8 @@ class SongSound(context: Context, private val source: Source) {
         override fun close() { spec = null; http.close() }
     }
 }
+
+private const val TRIES = 5
 
 /** The name the player and the cache know a song by. */
 fun songUri(id: String): Uri = Uri.fromParts("openfy", id, null)

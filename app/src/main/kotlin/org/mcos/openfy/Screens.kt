@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -192,17 +195,17 @@ private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: 
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Listen ahead on mobile data")
-                Text("The DJ picks better when it listens to bits of songs first. On Wi-Fi it always does.", color = muted, style = MaterialTheme.typography.bodyMedium)
+                Text("Use mobile data freely")
+                Text("For the DJ to listen to bits of songs before it picks, and for new songs of downloaded playlists. On Wi-Fi both always happen.", color = muted, style = MaterialTheme.typography.bodyMedium)
             }
-            Switch(ahead, { ahead = it; app.listenOnMobileData = it }, Modifier.padding(start = 12.dp),
+            Switch(ahead, { ahead = it; app.listenOnMobileData = it; DownloadService.sync(app) }, Modifier.padding(start = 12.dp),
                 colors = SwitchDefaults.colors(uncheckedThumbColor = muted, uncheckedBorderColor = muted))
         }
         if ((learned?.songs ?: 0) > 0) TextButton({ forget = true }, Modifier.padding(horizontal = 4.dp)) { Text("Start the DJ over") }
     }
 }
 
-fun makePlaylist(app: App, name: String): Playlist = app.library.newPlaylist(name, app.dj.playlist(25))
+fun makePlaylist(app: App, name: String): Playlist = app.library.newPlaylist(name, app.dj.playlist(25), byDj = true)
 
 // -- Search
 @Composable
@@ -282,8 +285,12 @@ private fun ListScreen(id: Long, back: () -> Unit) {
     }
     var naming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var stopping by remember { mutableStateOf(false) }
+    if (stopping) AlertDialog(onDismissRequest = { stopping = false }, text = { Text("The MP3s of this playlist were downloaded by this switch. Delete them?") },
+        confirmButton = { TextButton({ stopping = false; DownloadService.downloadList(app, id, false) }) { Text("Delete them") } },
+        dismissButton = { TextButton({ stopping = false; DownloadService.downloadList(app, id, false, keepFiles = true) }) { Text("Keep them") } })
     if (naming) NameDialog("Rename playlist", name, { naming = false; app.library.rename(id, it) }) { naming = false }
-    if (deleting) Sure("Delete the playlist $name? Downloaded songs stay on your phone.", "Delete", { deleting = false }) { app.library.deletePlaylist(id); back() }
+    if (deleting) Sure("Delete the playlist $name? ${if (app.library.isDownloaded(id)) "Its MP3s are deleted too." else "Downloaded songs stay on your phone."}", "Delete", { deleting = false }) { app.library.deletePlaylist(id); back() }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -300,17 +307,33 @@ private fun ListScreen(id: Long, back: () -> Unit) {
             Note(when (id) {
                 LIKED -> "Songs you like with the heart are here."
                 DOWNLOADS -> "Songs you download are here, and in Music/Openfy on your phone."
-                else -> "Empty. Add songs with the three dots next to them."
+                else -> "Empty. Add songs with the three dots next to them. When you play the playlist, the DJ goes on adding more like them."
             })
         } else item {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Button({ app.music.play(songs) }) { Text("Play all") }
-                OutlinedButton({ app.music.play(songs.shuffled()) }, Modifier.padding(horizontal = 8.dp)) { Text("Shuffle") }
-                if (id != DOWNLOADS) IconButton({ DownloadService.download(context, songs) }) { Icon(painterResource(R.drawable.download), "Download all as MP3") }
+                Button({ app.music.play(songs, of = playlist) }) { Text("Play all") }
+                OutlinedButton({ app.music.play(songs.shuffled(), of = playlist) }, Modifier.padding(horizontal = 8.dp)) { Text("Shuffle") }
+            }
+        }
+        if (id != DOWNLOADS && (songs.isNotEmpty() || app.library.isDownloaded(id))) item {
+            val on = app.library.isDownloaded(id)
+            val have = app.library.downloads().let { have -> songs.count { it.id in have } }
+            Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { if (it || have == 0) DownloadService.downloadList(app, id, it) else stopping = true }
+                .padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Download playlist")
+                    if (on) Text(when {
+                        have == songs.size -> "All songs are downloaded. New ones will be too."
+                        !app.mayListenAhead && songs.none { it.id in app.downloading } -> "$have of ${songs.size} songs downloaded. The rest waits for Wi-Fi."
+                        else -> "$have of ${songs.size} songs downloaded"
+                    }, color = muted, style = MaterialTheme.typography.bodyMedium)
+                }
+                Switch(on, null)
             }
         }
         itemsIndexed(songs, key = { _, s -> s.id }) { i, song ->
-            SongRow(song, if (playlist != null) "Remove from this playlist" to { app.library.remove(id, song.id) } else null) { app.music.play(songs, i) }
+            SongRow(song, if (playlist != null) "Remove from this playlist" to { app.library.remove(id, song.id) } else null,
+                if (playlist != null && song.id in playlist.byDj) "${song.artist} · Added by the DJ" else null) { app.music.play(songs, i, playlist) }
         }
     }
 }

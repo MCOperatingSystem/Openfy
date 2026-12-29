@@ -102,7 +102,8 @@ private fun SongMenu(song: Song, open: Boolean, onRemove: Pair<String, () -> Uni
         choice(if (liked) "Unlike" else "Like") { app.library.happened(song, if (liked) What.UNLIKED else What.LIKED) }
         choice("Add to playlist") { adding = true }
         choice("Play next") { app.music.playNext(song) }
-        if (saved) choice("Delete the MP3") { DownloadService.delete(context, song) }
+        // (the songs of a downloaded playlist come and go with it)
+        if (saved) { if (song.id !in app.library.wanted()) choice("Delete the MP3") { DownloadService.delete(context, song) } }
         else choice("Download as MP3") { DownloadService.download(context, listOf(song)) }
         onRemove?.let { (words, what) -> choice(words, what) }
     }
@@ -122,7 +123,7 @@ fun AddToPlaylist(song: Song, close: () -> Unit) {
                 }
             }
             items(app.library.playlists().reversed(), key = { it.id }) { list ->
-                Text(list.name, Modifier.fillMaxWidth().clickable { app.library.add(list.id, song); app.say("Added to ${list.name}"); close() }.padding(vertical = 14.dp))
+                Text(list.name, Modifier.fillMaxWidth().clickable { app.library.add(list.id, song); app.music.added(list.id, song); app.say("Added to ${list.name}"); close() }.padding(vertical = 14.dp))
             }
         }
     })

@@ -55,8 +55,13 @@ class Music(private val app: App) : Player.Listener {
     private val hearing = Dispatchers.IO.limitedParallelism(1)
     private val songs = HashMap<String, Song>()
     private var filling: Job? = null
+    /** The playlist that plays: the DJ adds songs to it when it comes to its end. */
+    private var list: Long? = null
+    /** What the DJ put in the playlist that plays, and that may still be skipped. */
+    val undecided: Set<String> get() = if (list == null) emptySet() else queue.drop(index).mapNotNullTo(HashSet()) { it.id.takeIf(whys::containsKey) }
     private var quiet = false  // moving on without the person having skipped
     private var failures = 0
+    private var again: String? = null  // the song that failed and was started a second time
 
     init { player.addListener(this) }
 
@@ -68,10 +73,11 @@ class Music(private val app: App) : Player.Listener {
             .build()
     }
 
-    /** Plays these songs from [at] on; the DJ goes on after them. */
-    fun play(list: List<Song>, at: Int = 0) {
+    /** Plays these songs from [at] on; the DJ goes on after them. [of]: the playlist they are, which then never ends. */
+    fun play(list: List<Song>, at: Int = 0, of: Playlist? = null) {
         if (list.isEmpty()) return
         begin(quiz = false)
+        this.list = of?.id
         player.setMediaItems(list.map(::item), at, 0)
         player.prepare()
         player.play()
@@ -104,6 +110,9 @@ class Music(private val app: App) : Player.Listener {
     private fun begin(quiz: Boolean) {
         filling?.cancel()
         filling = null
+        list = null
+        whys = emptyMap()
+        DownloadService.sync(app)
         choosing = false
         waiting = false
         failures = 0
@@ -141,6 +150,14 @@ class Music(private val app: App) : Player.Listener {
         }
     }
 
+    /** The person added [song] to a playlist: when that one is playing, it plays before what the DJ chose. */
+    fun added(to: Long, song: Song) {
+        if (to != list || queue.any { it.id == song.id }) return
+        val at = (player.currentMediaItemIndex + 1 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId in whys } ?: player.mediaItemCount
+        player.addMediaItem(at, item(song))
+        goOn()
+    }
+
     /** The song the person was waiting for is there. */
     private fun goOn() {
         if (!waiting || !player.hasNextMediaItem()) return
@@ -158,10 +175,12 @@ class Music(private val app: App) : Player.Listener {
             try {
                 while (player.mediaItemCount - player.currentMediaItemIndex - (if (player.mediaItemCount == 0) 0 else 1) < AHEAD) {
                     val have = queue
-                    val pick = withContext(thinking) { app.dj.pick(1, have) }.single()
+                    val of = list?.let(app.library::playlist)
+                    val pick = withContext(thinking) { app.dj.pick(1, have, of) }.single()
                     whys = whys + (pick.song.id to pick.why)
                     val wasEmpty = player.mediaItemCount == 0
                     player.addMediaItem(item(pick.song))
+                    if (of != null) app.scope.launch(writing) { app.library.add(of.id, pick.song, byDj = true) }
                     choosing = false
                     if (wasEmpty) { player.prepare(); player.play() }
                     else if (waiting) goOn()
@@ -189,15 +208,21 @@ class Music(private val app: App) : Player.Listener {
     }
 
     private fun learn(song: Song, what: What, value: Double) {
+        val of = list
+        val byDj = song.id in whys
         app.scope.launch {
-            withContext(writing) { app.library.happened(song, what, value) }
+            withContext(writing) {
+                app.library.happened(song, what, value)
+                // (a song the DJ just added to the playlist, and it was wrong)
+                if (what == What.SKIPPED && of != null && byDj) app.library.takeBack(of, listOf(song.id))
+            }
             if (what == What.SKIPPED && !quiz) {
                 // the DJ thinks again about what comes after the next song
                 filling?.cancel()
                 filling = null
-                for (i in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 2) {
-                    if (player.getMediaItemAt(i).mediaId in whys) player.removeMediaItem(i)
-                }
+                val gone = (player.currentMediaItemIndex + 2 until player.mediaItemCount).filter { player.getMediaItemAt(it).mediaId in whys }
+                    .reversed().map { i -> player.getMediaItemAt(i).mediaId.also { player.removeMediaItem(i) } }
+                if (of != null && of == list) withContext(writing) { app.library.takeBack(of, gone) }
             }
             fill()
             // it learns the most from songs it has heard
@@ -245,6 +270,11 @@ class Music(private val app: App) : Player.Listener {
             app.library.downloaded(now, null)
             val at = player.currentPosition
             quietly { player.replaceMediaItem(player.currentMediaItemIndex, item(now)); player.seekTo(at) }
+            return player.prepare()
+        }
+        // (once more: YouTube often only refuses now and then)
+        if (!app.offline && again != now.id) {
+            again = now.id
             return player.prepare()
         }
         if (app.offline || quiz || ++failures > 3 || !player.hasNextMediaItem()) return app.say(app.explain(error))

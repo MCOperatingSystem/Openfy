@@ -95,8 +95,38 @@ public class Tour {
         press("Road trip", 10);
         until("the song in it", 10, () -> rows().contains("Play Reggae song 1"));
         picture("4-playlist");
+        press("Download playlist", 10);
+        until("it's a downloaded playlist", 30, () -> shows("All songs are downloaded"));
+        // a playlist of one song goes on by itself: the DJ adds songs to it
+        press("Play all", 10);
+        until("the DJ's songs in it", 120, () -> rows().size() >= 4 && shows("Added by the DJ"));
+        String wrong = ((JLabel) texts(rowsOf().get(1)).get(0)).getText();
+        press("Skip", 60);
+        until("the DJ's song", 60, () -> playing().equals(wrong) && has("Pause"));
+        press("Skip", 60);
+        until("the skipped song gone from it", 60, () -> !rows().contains("Play " + wrong) && rows().contains("Play Reggae song 1") && rows().size() >= 3);
+        sleep(1000);
+        picture("4-never-ending");
+        press("Search", 10);
+        press("Play Reggae song 1", 10);
+        until("the song again", 60, () -> playing().equals("Reggae song 1") && has("Pause") && position() > 10);
         press("Downloads", 10);
-        until("the download", 10, () -> rows().contains("Play Reggae song 1"));
+        // (the playlist was left, so what the DJ added to it stays and is downloaded)
+        until("the playlist's MP3s", 90, () -> rows().contains("Play Reggae song 1") && rows().size() >= 3);
+        press("Road trip", 10);
+        until("all of it", 60, () -> shows("All songs are downloaded"));
+        picture("4-downloaded");
+        int saved = rows().size();
+        String out = ((JLabel) texts(rowsOf().get(1)).get(0)).getText();
+        press("More for " + out, 10);
+        press("Remove from this playlist", 10);
+        press("Downloads", 10);
+        until("the MP3 of a song taken out is deleted", 30, () -> rows().size() == saved - 1 && !rows().contains("Play " + out));
+        press("Road trip", 10);
+        press("Download playlist", 10);
+        press("Delete them", 10);
+        press("Downloads", 10);
+        until("only the person's own download is left", 30, () -> rows().size() == 1 && rows().contains("Play Reggae song 1"));
 
         // skipping: the DJ learns
         for (int i = 0; i < 3; i++) {
@@ -117,12 +147,13 @@ public class Tour {
         type("Type a name", "Jazz");
         press("Jazz artist 1", 30);
         press("Next", 10);
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < 12; i++) {
             until("a song to rate", 60, () -> has("7"));
             if (i == 0) { until("its sound", 30, () -> has("Pause") && position() > 300); sleep(1000); picture("5-rate"); }
             press(i == 2 ? "I can't say" : shows("Jazz") ? "10" : "3", 10);
             sleep(400);
         }
+        picture("5-rate-more");
         press("Make my playlist now", 60);
         until("the playlist", 200, () -> has("Play all") && rows().size() >= 20 && has("Made for you"));
         until("the playlist's music", 60, () -> has("Pause") && position() > 10);
@@ -185,6 +216,17 @@ public class Tour {
     static List<String> rows() {
         List<String> out = new ArrayList<>();
         for (Component c : all()) if (c.getClass().getSimpleName().equals("SongRow")) out.add(c.getName());
+        return out;
+    }
+    static List<Component> rowsOf() {
+        List<Component> out = new ArrayList<>();
+        for (Component c : all()) if (c.getClass().getSimpleName().equals("SongRow")) out.add(c);
+        return out;
+    }
+    static List<Component> texts(Component in) {
+        List<Component> out = new ArrayList<>();
+        walk(in, out);
+        out.removeIf(c -> !(c instanceof JLabel));
         return out;
     }
     static Component bar() { for (Component c : all()) if (c.getClass().getSimpleName().equals("PlayerBar")) return c; return null; }

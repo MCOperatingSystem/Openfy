@@ -26,6 +26,8 @@ interface Source {
     fun genre(genre: Genre): List<Song>
     /** The web address of a song's sound right now (it stops working after some hours). */
     fun audio(id: String): String
+    /** Whether asking again can't help. */
+    fun hopeless(e: Throwable): Boolean = false
 }
 
 /** Hears a song: how much of each of [Sounds.NAMES] is in it, or null when it couldn't listen. */

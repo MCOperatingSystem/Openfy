@@ -67,7 +67,8 @@ fun songMenu(app: App, line: Line) = JPopupMenu().apply {
     choice("Play next") { app.music.playNext(song) }
     choice(if (app.library.isLiked(song.id)) "Unlike" else "Like") { app.like(song) }
     choice("Add to playlist…") { addToPlaylist(app, song) }
-    if (song.id in app.library.downloads()) choice("Delete the MP3") { app.downloads.delete(song) }
+    // (the songs of a downloaded playlist come and go with it)
+    if (song.id in app.library.downloads()) { if (song.id !in app.library.wanted()) choice("Delete the MP3") { app.downloads.delete(song) } }
     else choice("Download as MP3") { app.downloads.start(listOf(song)) }
     line.remove?.let { (words, what) -> choice(words, what) }
 }
@@ -84,7 +85,7 @@ fun addToPlaylist(app: App, song: Song) {
         putClientProperty("html.disable", true)
         text = list.name
         name = list.name
-        addActionListener { app.library.add(list.id, song); app.say("Added to ${list.name}") }
+        addActionListener { app.library.add(list.id, song); app.music.added(list.id, song); app.say("Added to ${list.name}") }
     })
     val window = activeWindow()
     val at = window.mousePosition ?: java.awt.Point(window.width / 2, window.height / 2)
@@ -108,6 +109,13 @@ fun askName(title: String, name: String, done: (String) -> Unit) {
 fun sure(question: String, yes: String, what: () -> Unit) {
     val words = note(question, Theme.text).apply { columns = 34; setSize(380, 10) }
     if (JOptionPane.showOptionDialog(activeWindow(), words, "Openfy", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, arrayOf(yes, "Cancel"), "Cancel") == 0) what()
+}
+
+/** Asks to choose one of [answers] (0, 1…); closing the window chooses none. */
+fun choose(question: String, vararg answers: String, what: (Int) -> Unit) {
+    val words = note(question, Theme.text).apply { columns = 34; setSize(380, 10) }
+    val got = JOptionPane.showOptionDialog(activeWindow(), words, "Openfy", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, arrayOf(*answers, "Cancel"), answers.last())
+    if (got in answers.indices) what(got)
 }
 
 /** Songs below each other. The rows are kept and only shown again, so that nothing jumps. */

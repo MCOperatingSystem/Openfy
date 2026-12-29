@@ -142,6 +142,30 @@ fun button(text: String, main: Boolean = false, icon: Icon? = null, what: () -> 
     addActionListener { what() }
 }
 
+/** Something to switch on and off. [what] gets what the person wants; whoever made it sets [isSelected]. */
+class Switch(text: String, what: (Boolean) -> Unit) : javax.swing.JToggleButton(text) {
+    init {
+        name = text
+        icon = object : Icon {
+            override fun getIconWidth() = 34
+            override fun getIconHeight() = 18
+            override fun paintIcon(c: Component, g: java.awt.Graphics, x: Int, y: Int) {
+                val g2 = g.create() as java.awt.Graphics2D
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                g2.color = if (isSelected) Theme.accent else Theme.muted
+                if (isSelected) g2.fillRoundRect(x, y, 34, 18, 18, 18) else g2.drawRoundRect(x, y, 33, 17, 18, 18)
+                if (isSelected) g2.color = Theme.onAccent
+                g2.fillOval(if (isSelected) x + 19 else x + 4, y + 3, 12, 12)
+                g2.dispose()
+            }
+        }
+        iconTextGap = 10
+        putClientProperty(FlatClientProperties.STYLE, "margin: 6,14,6,16; selectedBackground: \$Button.background; selectedForeground: \$Button.foreground")
+        cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        addActionListener { val on = isSelected; isSelected = !on; what(on) }
+    }
+}
+
 /** A round button with only an icon; [tip] says what it does (also to screen readers). */
 class IconButton(glyph: Glyph, tip: String, private val size: Int = 20, what: () -> Unit) : JButton() {
     private var glyph: Glyph? = null
