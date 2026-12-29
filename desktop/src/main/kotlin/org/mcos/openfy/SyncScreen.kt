@@ -24,12 +24,15 @@ class SyncScreen(private val app: App) : Screen(14) {
         val meeting = sync.meeting
         if (meeting is Meeting.Done) { app.say("${meeting.name} is connected"); sync.stopMeeting(); return }
         val devices = sync.devices.map { it to status(it) }
-        if (shown == meeting to devices) return
-        shown = meeting to devices
+        val playlists = app.library.playlists().size
+        val now = Triple(meeting, devices, playlists)
+        if (shown == now) return
+        shown = now
         body.removeAll()
         for ((device, words) in devices) body.add(Box().apply {
             add(label(device.name, "h2"))
             add(note(words))
+            if (device.last != 0L) add(note(when (playlists) { 0 -> "No playlists yet."; 1 -> "Your playlist is on both: here on the left, on your phone under Library."; else -> "Your $playlists playlists are on both: here on the left, on your phone under Library." }))
             add(row(button("Stop syncing") { sure("Stop syncing with ${device.name}? Both keep everything they have now.", "Stop syncing") { sync.forget(device) } }))
         })
         when (meeting) {
@@ -56,6 +59,7 @@ class SyncScreen(private val app: App) : Screen(14) {
     private fun status(device: Device): String = when {
         device.refused -> "It doesn't sync with this computer any more. Connect it again to go on."
         device.last == 0L -> "Connected. It syncs when Openfy is open on both."
+        device.older -> "In sync, but one of the two has an older Openfy, so some things can't be the same. Update Openfy on both."
         else -> ago(device.last)
     }
 }
