@@ -19,9 +19,11 @@ if ($LASTEXITCODE -ne 0) { throw "making the icon failed" }
 if ($LASTEXITCODE -ne 0) { throw "jpackage failed" }
 Copy-Item LICENSE dist\Openfy\LICENSE.txt
 
+if ($env:MCOS_SIGN) { & $env:MCOS_SIGN "dist\Openfy" }
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
 $for = if ($arm) { "/DArm64" } else { "/DX64" }
-& $iscc /Q "/DAppVersion=$Version" $for packaging\windows\app.iss
+$sign = if ($env:MCOS_ISCC) { @("/DSign", $env:MCOS_ISCC) } else { @() }
+& $iscc @sign /Q "/DAppVersion=$Version" $for packaging\windows\app.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 Get-ChildItem out\*.exe
