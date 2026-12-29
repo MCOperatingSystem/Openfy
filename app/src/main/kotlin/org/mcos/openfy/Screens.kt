@@ -195,8 +195,8 @@ private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: 
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Listen ahead on mobile data")
-                Text("The DJ picks better when it listens to bits of songs first. On Wi-Fi it always does.", color = muted, style = MaterialTheme.typography.bodyMedium)
+                Text("Use mobile data freely")
+                Text("For the DJ to listen to bits of songs before it picks, and for new songs of downloaded playlists. On Wi-Fi both always happen.", color = muted, style = MaterialTheme.typography.bodyMedium)
             }
             Switch(ahead, { ahead = it; app.listenOnMobileData = it; DownloadService.sync(app) }, Modifier.padding(start = 12.dp),
                 colors = SwitchDefaults.colors(uncheckedThumbColor = muted, uncheckedBorderColor = muted))
