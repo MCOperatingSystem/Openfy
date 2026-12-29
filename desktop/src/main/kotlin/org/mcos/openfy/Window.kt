@@ -8,7 +8,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import java.awt.BorderLayout
-import java.awt.Color
 import java.awt.Component
 import java.awt.Dimension
 import java.awt.FlowLayout
@@ -65,7 +64,7 @@ private const val LIKED = -1L
 private const val DOWNLOADS = -2L
 
 class Window(private val app: App) : JFrame("Openfy") {
-    private val main = JPanel(BorderLayout()).apply { isOpaque = false }
+    private val main = JPanel(BorderLayout()).apply { isOpaque = false; isFocusable = true }
     private val side = Column(2, Insets(18, 12, 12, 12))
     private val lists = Column(2)
     private val message = label()
@@ -82,7 +81,7 @@ class Window(private val app: App) : JFrame("Openfy") {
     private val bar: PlayerBar
 
     init {
-        iconImages = listOf(16, 24, 32, 48, 64, 128, 256).map(::standInIcon)
+        iconImages = listOf(16, 24, 32, 48, 64, 128, 256).map(::ownIcon)
         contentPane.background = Theme.background
         contentPane.layout = BorderLayout()
         bar = PlayerBar(app) { if (screen is UpNext) show(home) else show(UpNext(app)) }
@@ -108,7 +107,9 @@ class Window(private val app: App) : JFrame("Openfy") {
         }
         if (app.settings.getProperty("maximised") == "true") extendedState = MAXIMIZED_BOTH
         defaultCloseOperation = DO_NOTHING_ON_CLOSE
-        addWindowListener(object : WindowAdapter() { override fun windowClosing(e: WindowEvent) = leave() })
+        addWindowListener(object : WindowAdapter() { override fun windowClosing(e: WindowEvent) = leave()
+            override fun windowOpened(e: WindowEvent) { main.requestFocusInWindow() }
+        })
         // the space bar plays and pauses, except while typing or on a button
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher { e ->
             val on = e.component
@@ -135,6 +136,7 @@ class Window(private val app: App) : JFrame("Openfy") {
         this.screen = screen
         main.removeAll()
         main.add(screen.view, BorderLayout.CENTER)
+        main.requestFocusInWindow()
         screen.shown()
         refresh()
         main.revalidate()
@@ -171,24 +173,21 @@ class Window(private val app: App) : JFrame("Openfy") {
     }
 
     companion object {
-        /** A stand-in until the owner's own icon arrives: Google's Material icon "music_note" (Apache 2.0). */
-        fun standInIcon(size: Int): BufferedImage {
-            Window::class.java.getResource("/icon.png")?.let { url ->
-                val own = javax.imageio.ImageIO.read(url)
-                return BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).also { it.createGraphics().apply {
-                    setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC); drawImage(own, 0, 0, size, size, null); dispose() } }
+        /** The app's own icon (art/Openfy.svg). */
+        fun ownIcon(size: Int): BufferedImage {
+            var icon = javax.imageio.ImageIO.read(Window::class.java.getResource("/icon.png"))
+            // (by halves: shrinking it a lot at once would leave rough edges)
+            while (icon.width != size) {
+                val next = maxOf(size, icon.width / 2)
+                val small = BufferedImage(next, next, BufferedImage.TYPE_INT_ARGB)
+                small.createGraphics().apply {
+                    setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+                    drawImage(icon, 0, 0, next, next, null)
+                    dispose()
+                }
+                icon = small
             }
-            return BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).also { it.createGraphics().apply {
-                setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
-                scale(size / 48.0, size / 48.0)
-                color = Color(0x1C221E)
-                fillRoundRect(0, 0, 48, 48, 12, 12)
-                color = Color(0x4FB077)
-                translate(8.0, 8.0)
-                scale(4 / 3.0, 4 / 3.0)
-                fill(Icons.musicNote.shape)
-                dispose()
-            } }
+            return icon
         }
     }
 }

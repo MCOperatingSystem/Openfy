@@ -206,8 +206,10 @@ jobs:
           # (on Debian through real sound, into speakers that don't exist)
           if [ ${{ matrix.system }} = debian ]; then
             export OPENFY_SOUND=1
-            mkdir -p -m700 /tmp/run && export XDG_RUNTIME_DIR=/tmp/run PULSE_SERVER=unix:/tmp/run/pulse/native
+            mkdir -p -m700 /tmp/run && export XDG_RUNTIME_DIR=/tmp/run
             pulseaudio --daemonize=yes --exit-idle-time=-1 -n -L "module-null-sink sink_name=test" -L module-native-protocol-unix
+            # (the app gets a home of its own, where nobody wrote down where the sound is)
+            export PULSE_SERVER=unix:/tmp/run/pulse/native
           fi
           xvfb-run -a -s "-screen 0 1280x900x24" python3 tests/desktop.py out/tour.jar shots openfy
       - name: Keep the pictures on a branch of their own

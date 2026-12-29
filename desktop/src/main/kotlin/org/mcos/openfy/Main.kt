@@ -34,7 +34,7 @@ fun main(args: Array<String>) {
     // (for the packages: openfy --icon FILE.png SIZE)
     if (args.size == 3 && args[0] == "--icon") {
         System.setProperty("java.awt.headless", "true")
-        javax.imageio.ImageIO.write(Window.standInIcon(args[2].toInt()), "png", File(args[1]))
+        javax.imageio.ImageIO.write(Window.ownIcon(args[2].toInt()), "png", File(args[1]))
         return
     }
     System.setProperty("awt.useSystemAAFontSettings", "on")

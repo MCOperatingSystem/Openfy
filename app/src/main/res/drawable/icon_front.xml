@@ -1,0 +1,15 @@
+<!-- art/Openfy.svg by the owner. Its big circle is as large as the round shape phones cut icons into. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="18" android:translateY="18" android:scaleX="0.0703125" android:scaleY="0.0703125">
+        <path android:fillColor="#00AC51" android:strokeColor="#00AC51" android:strokeWidth="0.5" android:pathData="M0,512a512,512 0,1 0,1024 0a512,512 0,1 0,-1024 0z" />
+        <path android:fillColor="#00AC51" android:strokeColor="#FFFFFF" android:strokeWidth="60" android:pathData="M224.555,363.532a287.445,287.445 0,1 0,574.89 0a287.445,287.445 0,1 0,-574.89 0z" />
+        <path android:fillColor="#00AC51" android:pathData="M170.514,439.628a341.486,341.486 0,1 0,682.972 0a341.486,341.486 0,1 0,-682.972 0z" />
+        <path android:fillColor="#00AC51" android:strokeColor="#FFFFFF" android:strokeWidth="60" android:pathData="M224.555,442.064a287.445,287.445 0,1 0,574.89 0a287.445,287.445 0,1 0,-574.89 0z" />
+        <path android:fillColor="#00AC51" android:pathData="M170.514,518.159a341.486,341.486 0,1 0,682.972 0a341.486,341.486 0,1 0,-682.972 0z" />
+        <path android:fillColor="#00AC51" android:strokeColor="#FFFFFF" android:strokeWidth="60" android:pathData="M224.555,523.022a287.445,287.445 0,1 0,574.89 0a287.445,287.445 0,1 0,-574.89 0z" />
+        <path android:fillColor="#00AC51" android:pathData="M170.514,599.118a341.486,341.486 0,1 0,682.972 0a341.486,341.486 0,1 0,-682.972 0z" />
+        <path android:fillColor="#00AC51" android:strokeColor="#FFFFFF" android:strokeWidth="60" android:pathData="M224.555,606.418a287.445,287.445 0,1 0,574.89 0a287.445,287.445 0,1 0,-574.89 0z" />
+        <path android:fillColor="#00AC51" android:pathData="M170.514,682.514a341.486,341.486 0,1 0,682.972 0a341.486,341.486 0,1 0,-682.972 0z" />
+    </group>
+</vector>

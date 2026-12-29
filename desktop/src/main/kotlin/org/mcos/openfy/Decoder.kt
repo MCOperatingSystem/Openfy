@@ -5,7 +5,8 @@ import javazoom.jl.decoder.Bitstream
 import javazoom.jl.decoder.SampleBuffer
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
 import net.sourceforge.jaad.aac.Decoder as Aac
 
 /** Turns the sound of a song into plain samples, all of it or a part. */
@@ -60,17 +61,16 @@ class AacDecoder(private val file: Bytes) : Decoder {
 /** A downloaded MP3. (They're all made by [Mp3]: every second has the same number of bytes.) */
 class Mp3Decoder(private val path: File) : Decoder {
     override fun decode(start: Long, sound: (ShortArray, Int, Int, Int, Long) -> Boolean) {
-        RandomAccessFile(path, "r").use { file ->
-            val head = ByteArray(10).also(file::readFully)
+        // (opened this way, the file can be deleted while it plays, on Windows too)
+        FileChannel.open(path.toPath()).use { file ->
+            val stream = Channels.newInputStream(file)
+            val head = stream.readNBytes(10)
+            if (head.size < 10) throw IOException("The MP3 is empty")
             val tag = if (String(head, 0, 3, Charsets.ISO_8859_1) == "ID3") 10 + (head[6].toInt() shl 21 or (head[7].toInt() shl 14) or (head[8].toInt() shl 7) or head[9].toInt()) else 0
-            val stream = object : java.io.InputStream() {
-                override fun read() = file.read()
-                override fun read(b: ByteArray, off: Int, len: Int) = file.read(b, off, len)
-            }
-            file.seek(tag.toLong())
+            file.position(tag.toLong())
             val first = Bitstream(stream).readFrame() ?: throw IOException("The MP3 is empty")
             val perSecond = first.bitrate() / 8.0
-            file.seek(tag + (start / 1e6 * perSecond).toLong())
+            file.position(tag + (start / 1e6 * perSecond).toLong())
             var time = start.toDouble()
             val bits = Bitstream(stream)
             val mp3 = javazoom.jl.decoder.Decoder()

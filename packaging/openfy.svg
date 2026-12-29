@@ -1,2 +1,12 @@
-<!-- A stand-in until the owner's own icon arrives: Google's Material icon "music_note" (Apache 2.0) -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="6" fill="#1c221e"/><path transform="translate(8 8) scale(1.3333)" fill="#4fb077" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+<!-- art/Openfy.svg by the owner, with plain attributes: not every desktop reads style sheets in icons -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <circle cx="512" cy="512" r="512" fill="#00ac51" stroke="#00ac51" stroke-width="0.5"/>
+  <circle cx="512" cy="363.532" r="287.445" fill="#00ac51" stroke="#ffffff" stroke-width="60"/>
+  <circle cx="512" cy="439.628" r="341.486" fill="#00ac51"/>
+  <circle cx="512" cy="442.064" r="287.445" fill="#00ac51" stroke="#ffffff" stroke-width="60"/>
+  <circle cx="512" cy="518.159" r="341.486" fill="#00ac51"/>
+  <circle cx="512" cy="523.022" r="287.445" fill="#00ac51" stroke="#ffffff" stroke-width="60"/>
+  <circle cx="512" cy="599.118" r="341.486" fill="#00ac51"/>
+  <circle cx="512" cy="606.418" r="287.445" fill="#00ac51" stroke="#ffffff" stroke-width="60"/>
+  <circle cx="512" cy="682.514" r="341.486" fill="#00ac51"/>
+</svg>
