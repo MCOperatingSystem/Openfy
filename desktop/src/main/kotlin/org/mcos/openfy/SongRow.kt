@@ -84,7 +84,7 @@ fun addToPlaylist(app: App, song: Song) {
         putClientProperty("html.disable", true)
         text = list.name
         name = list.name
-        addActionListener { app.library.add(list.id, song); app.say("Added to ${list.name}") }
+        addActionListener { app.library.add(list.id, song); app.music.added(list.id, song); app.say("Added to ${list.name}") }
     })
     val window = activeWindow()
     val at = window.mousePosition ?: java.awt.Point(window.width / 2, window.height / 2)

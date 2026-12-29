@@ -267,7 +267,7 @@ class Home(private val app: App, private val window: Window) : Screen(14) {
     }
 }
 
-fun makePlaylist(app: App): Playlist = app.library.newPlaylist("Made for you", app.dj.playlist(25))
+fun makePlaylist(app: App): Playlist = app.library.newPlaylist("Made for you", app.dj.playlist(25), byDj = true)
 
 /** A field to type a name into. [typed]: after every change, [enter]: with the Enter key. */
 fun searchField(hint: String, typed: (String) -> Unit = {}, enter: (String) -> Unit) = JTextField().apply {
@@ -328,7 +328,7 @@ class ListScreen(private val app: App, private val window: Window, val id: Long)
         try { app.downloads.folder.mkdirs(); java.awt.Desktop.getDesktop().open(app.downloads.folder) } catch (e: Exception) { app.say("The songs are in ${app.downloads.folder.path}") }
     }
     private val save = button("Download all as MP3", icon = Icons.download.icon(16)) { app.downloads.start(songs) }
-    private val all = row(button("Play all", true, Icons.playArrow.icon(18) { Theme.onAccent }) { app.music.play(songs) }, button("Shuffle") { app.music.play(songs.shuffled()) }, save, folder)
+    private val all = row(button("Play all", true, Icons.playArrow.icon(18) { Theme.onAccent }) { app.music.play(songs, of = app.library.playlist(id)) }, button("Shuffle") { app.music.play(songs.shuffled(), of = app.library.playlist(id)) }, save, folder)
 
     init { page.add(title); page.add(all); page.add(edit); page.add(empty); page.add(list) }
 
@@ -344,14 +344,15 @@ class ListScreen(private val app: App, private val window: Window, val id: Long)
         empty.text = when (id) {
             LIKED -> "Songs you like with the heart are here."
             DOWNLOADS -> "Songs you download are here, and in ${app.downloads.folder.path}."
-            else -> "Empty. Add songs with the three dots next to them."
+            else -> "Empty. Add songs with the three dots next to them. When you play the playlist, the DJ goes on adding more like them."
         }
         all.isVisible = songs.isNotEmpty()
         save.isVisible = id != DOWNLOADS
         folder.isVisible = id == DOWNLOADS
         edit.isVisible = playlist != null
         list.show(songs.mapIndexed { i, s ->
-            Line(s, if (playlist != null) "Remove from this playlist" to { app.library.remove(id, s.id) } else null) { app.music.play(songs, i) }
+            Line(s, if (playlist != null) "Remove from this playlist" to { app.library.remove(id, s.id) } else null,
+                if (playlist != null && s.id in playlist.byDj) "${s.artist} · Added by the DJ" else null) { app.music.play(songs, i, playlist) }
         })
     }
 }
@@ -477,7 +478,7 @@ class QuizScreen(private val app: App, private val window: Window) : Screen(10) 
         worker.run({ makePlaylist(app) }, { if (!over) fill(note("The playlist couldn't be made."), row(button("Try again", true) { make() })) }) {
             if (over) return@run
             window.openList(it.id)
-            app.music.play(app.library.songs(it.songs))
+            app.music.play(app.library.songs(it.songs), of = it)
         }
     }
 }

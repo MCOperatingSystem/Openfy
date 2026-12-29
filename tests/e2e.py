@@ -244,13 +244,31 @@ def main():
     assert info["format"]["tags"]["title"] == "Jazz song 12" and info["format"]["tags"]["artist"] == "Jazz artist 4"
     assert {s["codec_name"] for s in info["streams"]} >= {"mp3", "mjpeg"}
 
+    print("A playlist that never ends", flush=True)
+    tap("More for Jazz song 12")
+    tap("Add to playlist")
+    tap("New playlist")
+    tap("Name")
+    adb("shell", "input", "text", "Evening")
+    tap("Save")
+    until("the playlist", lambda: any(p["name"] == "Evening" for p in library()["playlists"]))
+    adb("shell", "input", "keyevent", "4") if any("keyboard" in t.lower() for t, _ in screen()) else None
+    go("Library", "Evening")
+    tap("Evening")
+    tap("Play all")
+    evening = lambda: next(p for p in library()["playlists"] if p["name"] == "Evening")
+    grown = until("the DJ adds songs to it", lambda: len((p := evening())["songs"]) >= 4 and p, timeout=240)
+    assert len(grown["byDj"]) == len(grown["songs"]) - 1 and grown["songs"][0] not in grown["byDj"], grown
+    until("they say so", lambda: any(t.endswith("Added by the DJ") for t, _ in screen()))
+    shot("7-never-ending")
+
     print("Without internet, and after a restart", flush=True)
     adb("shell", "am", "force-stop", APP)
     server.shutdown()
     server.server_close()
     adb("shell", "am", "start", "-W", "-n", f"{APP}/org.mcos.openfy.MainActivity")
     go("Library", "Made for you")
-    shot("7-library")
+    shot("8-library")
     tap("Downloads")
     tap("Jazz song 12")
     until("the download plays offline", playing)

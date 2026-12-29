@@ -202,7 +202,7 @@ private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: 
     }
 }
 
-fun makePlaylist(app: App, name: String): Playlist = app.library.newPlaylist(name, app.dj.playlist(25))
+fun makePlaylist(app: App, name: String): Playlist = app.library.newPlaylist(name, app.dj.playlist(25), byDj = true)
 
 // -- Search
 @Composable
@@ -300,17 +300,18 @@ private fun ListScreen(id: Long, back: () -> Unit) {
             Note(when (id) {
                 LIKED -> "Songs you like with the heart are here."
                 DOWNLOADS -> "Songs you download are here, and in Music/Openfy on your phone."
-                else -> "Empty. Add songs with the three dots next to them."
+                else -> "Empty. Add songs with the three dots next to them. When you play the playlist, the DJ goes on adding more like them."
             })
         } else item {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Button({ app.music.play(songs) }) { Text("Play all") }
-                OutlinedButton({ app.music.play(songs.shuffled()) }, Modifier.padding(horizontal = 8.dp)) { Text("Shuffle") }
+                Button({ app.music.play(songs, of = playlist) }) { Text("Play all") }
+                OutlinedButton({ app.music.play(songs.shuffled(), of = playlist) }, Modifier.padding(horizontal = 8.dp)) { Text("Shuffle") }
                 if (id != DOWNLOADS) IconButton({ DownloadService.download(context, songs) }) { Icon(painterResource(R.drawable.download), "Download all as MP3") }
             }
         }
         itemsIndexed(songs, key = { _, s -> s.id }) { i, song ->
-            SongRow(song, if (playlist != null) "Remove from this playlist" to { app.library.remove(id, song.id) } else null) { app.music.play(songs, i) }
+            SongRow(song, if (playlist != null) "Remove from this playlist" to { app.library.remove(id, song.id) } else null,
+                if (playlist != null && song.id in playlist.byDj) "${song.artist} · Added by the DJ" else null) { app.music.play(songs, i, playlist) }
         }
     }
 }

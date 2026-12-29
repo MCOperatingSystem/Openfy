@@ -6,7 +6,8 @@ Music from YouTube on your phone and your computer, with a small AI DJ that lear
 
 - **The DJ** plays music without end. A song you play to the end is neutral, a song you skip is not your music (the sooner, the clearer), a heart or a high rating is what you love. After every song it chooses again.
 - **Find my taste**: name creators you like (or skip that), rate songs of very different genres from 1 to 10, and get a playlist made for you.
-- **Playlists**, liked songs, search, and any song as an **MP3** in Music/Openfy.
+- **Playlists that never end**: the DJ knows that you like the songs you add, and near the end of a playlist it adds more like them. Skip one of its songs and it's out again.
+- Liked songs, search, and any song as an **MP3** in Music/Openfy.
 - On the phone it plays with the screen off, with the buttons on the lock screen and on headphones. On Linux the media keys and the player in the panel work.
 
 There is no account. What you listen to and what the DJ learned stay on your device.

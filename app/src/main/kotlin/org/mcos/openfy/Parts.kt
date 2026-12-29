@@ -122,7 +122,7 @@ fun AddToPlaylist(song: Song, close: () -> Unit) {
                 }
             }
             items(app.library.playlists().reversed(), key = { it.id }) { list ->
-                Text(list.name, Modifier.fillMaxWidth().clickable { app.library.add(list.id, song); app.say("Added to ${list.name}"); close() }.padding(vertical = 14.dp))
+                Text(list.name, Modifier.fillMaxWidth().clickable { app.library.add(list.id, song); app.music.added(list.id, song); app.say("Added to ${list.name}"); close() }.padding(vertical = 14.dp))
             }
         }
     })

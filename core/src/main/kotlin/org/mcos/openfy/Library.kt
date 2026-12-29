@@ -14,7 +14,8 @@ enum class What { FINISHED, SKIPPED, RATED, LIKED, UNLIKED }
 /** [value]: how much of the song was played (0 to 1) for SKIPPED, the 1 to 10 for RATED. */
 data class Event(val song: String, val what: What, val value: Double, val time: Long)
 
-data class Playlist(val id: Long, val name: String, val songs: List<String>)
+/** [byDj]: the songs of it that the DJ chose, not the person. [added]: when the person added theirs (0.0.2 didn't write that down). */
+data class Playlist(val id: Long, val name: String, val songs: List<String>, val byDj: Set<String> = emptySet(), val added: Map<String, Long> = emptyMap())
 
 /** Everything Openfy remembers, in one file. Safe to use from several threads. */
 class Library(private val file: File, private val now: () -> Long = System::currentTimeMillis) {
@@ -59,18 +60,30 @@ class Library(private val file: File, private val now: () -> Long = System::curr
     fun chooseCreators(names: List<String>) = change { creatorNames = names.distinct() }
     fun downloaded(song: Song, where: String?) = change { keep(song); if (where == null) files.remove(song.id) else files[song.id] = where }
 
-    fun newPlaylist(name: String, of: List<Song> = emptyList()): Playlist {
+    fun newPlaylist(name: String, of: List<Song> = emptyList(), byDj: Boolean = false): Playlist {
         lateinit var made: Playlist
         change {
             of.forEach(::keep)
-            made = Playlist((lists.maxOfOrNull { it.id } ?: 0) + 1, freeName(name.trim().ifEmpty { "Playlist" }), of.map { it.id }.distinct())
+            made = Playlist((lists.maxOfOrNull { it.id } ?: 0) + 1, freeName(name.trim().ifEmpty { "Playlist" }), of.map { it.id }.distinct(),
+                if (byDj) of.mapTo(LinkedHashSet()) { it.id } else emptySet(), if (byDj) emptyMap() else of.associate { it.id to now() })
             lists.add(made)
         }
         return made
     }
     fun rename(id: Long, name: String) = edit(id) { if (name.isBlank()) it else it.copy(name = name.trim()) }
-    fun add(id: Long, song: Song) = edit(id) { keep(song); if (song.id in it.songs) it else it.copy(songs = it.songs + song.id) }
-    fun remove(id: Long, song: String) = edit(id) { it.copy(songs = it.songs - song) }
+    /** Adds a song at the end. When the person does it, it's a song they like ([opinions]), also when the DJ had put it there before. */
+    fun add(id: Long, song: Song, byDj: Boolean = false) = edit(id) {
+        keep(song)
+        val songs = if (song.id in it.songs) it.songs else it.songs + song.id
+        if (!byDj) it.copy(songs = songs, byDj = it.byDj - song.id, added = it.added + (song.id to now()))
+        else if (song.id in it.songs) it else it.copy(songs = songs, byDj = it.byDj + song.id)
+    }
+    fun remove(id: Long, song: String) = edit(id) { it.copy(songs = it.songs - song, byDj = it.byDj - song, added = it.added - song) }
+    /** Takes songs out again that the DJ added; the ones the person added stay. */
+    fun takeBack(id: Long, songs: Collection<String>) {
+        val gone = playlist(id)?.byDj.orEmpty().intersect(songs.toSet())
+        if (gone.isNotEmpty()) edit(id) { it.copy(songs = it.songs - gone, byDj = it.byDj - gone) }
+    }
     fun deletePlaylist(id: Long) = change { lists.removeAll { it.id == id } }
     /** The DJ starts over; playlists, hearts and downloads stay. */
     fun forgetTaste() = change {
@@ -96,14 +109,23 @@ class Library(private val file: File, private val now: () -> Long = System::curr
     }
 
     /** The opinions behind the events, one for each song. */
-    @Synchronized fun opinions(): List<Opinion> = events.groupBy { it.song }.mapNotNull { (id, all) ->
-        val song = songs[id] ?: return@mapNotNull null
+    @Synchronized fun opinions(): List<Opinion> {
+        val happened = events.groupBy { it.song }
+        // songs the person put in a playlist and didn't skip since
+        val chosen = lists.flatMapTo(LinkedHashSet()) { list ->
+            (list.songs - list.byDj).filter { id -> happened[id]?.none { it.what == What.SKIPPED && it.time > (list.added[id] ?: 0) } ?: true }
+        }
+        return (chosen - happened.keys + happened.keys).mapNotNull { id -> songs[id]?.let { opinion(it, happened[id].orEmpty(), id in chosen) } }
+    }
+
+    private fun opinion(song: Song, all: List<Event>, chosen: Boolean): Opinion? {
         var sum = 0.0
         var weight = 0.0
         fun count(liked: Double, w: Double) { sum += liked * w; weight += w }
         // (a new rating replaces the older ones, and so does a heart)
         all.lastOrNull { it.what == What.RATED }?.let { count((it.value - 5.5) / 4.5, 2.0) }
         if (all.lastOrNull { it.what == What.LIKED || it.what == What.UNLIKED }?.what == What.LIKED) count(1.0, 2.0)
+        if (chosen) count(0.8, 1.5)
         for (e in all) when (e.what) {
             // played to the end: neutral
             What.FINISHED -> count(0.0, 0.5)
@@ -111,12 +133,15 @@ class Library(private val file: File, private val now: () -> Long = System::curr
             What.SKIPPED -> count(-1.0 + 0.5 * e.value.coerceIn(0.0, 1.0), 1.0)
             else -> {}
         }
-        if (weight == 0.0) null else Opinion(song, sum / weight, minOf(weight, 4.0))
+        return if (weight == 0.0) null else Opinion(song, sum / weight, minOf(weight, 4.0))
     }
 
-    fun taste(): Taste {
+    /** What they like. [fitting]: what would go well with these songs, seen by what they like. */
+    fun taste(fitting: List<Song> = emptyList()): Taste {
         val (opinions, heard) = synchronized(this) { opinions().takeLast(MOST) to HashMap(sounds) }
-        return Taste(opinions, heard)
+        if (fitting.isEmpty()) return Taste(opinions, heard)
+        val fit = fitting.mapTo(HashSet()) { it.id }
+        return Taste(opinions.filter { it.song.id !in fit }.map { Opinion(it.song, it.liked, it.weight * 0.3) } + fitting.takeLast(200).map { Opinion(it, 1.0, 2.0) }, heard)
     }
 
     // -- the file
@@ -130,7 +155,7 @@ class Library(private val file: File, private val now: () -> Long = System::curr
                     .put("sound", sounds[it.id]?.let(::pack) ?: JSONObject.NULL)
             }))
             .put("events", JSONArray(events.map { JSONArray(listOf(it.song, it.what.name, it.value, it.time)) }))
-            .put("playlists", JSONArray(lists.map { JSONObject().put("id", it.id).put("name", it.name).put("songs", JSONArray(it.songs)) }))
+            .put("playlists", JSONArray(lists.map { JSONObject().put("id", it.id).put("name", it.name).put("songs", JSONArray(it.songs)).put("byDj", JSONArray(it.byDj)).put("added", JSONObject(it.added)) }))
             .put("creators", JSONArray(creatorNames))
             .put("downloads", JSONObject(files as Map<*, *>))
         // written beside it first, so that a crash never leaves half a file
@@ -156,7 +181,13 @@ class Library(private val file: File, private val now: () -> Long = System::curr
             for (i in 0 until e.length()) e.getJSONArray(i).let {
                 events.add(Event(it.getString(0), What.valueOf(it.getString(1)), it.getDouble(2), it.getLong(3)))
             }
-            for (o in all.getJSONArray("playlists").objects()) lists.add(Playlist(o.getLong("id"), o.getString("name"), o.getJSONArray("songs").strings()))
+            for (o in all.getJSONArray("playlists").objects()) {
+                val name = o.getString("name")
+                val list = o.getJSONArray("songs").strings()
+                // (0.0.2 didn't write down who chose a song: its "Made for you" playlists were the DJ's)
+                val byDj = o.optJSONArray("byDj")?.strings() ?: if (name.startsWith("Made for you")) list else emptyList()
+                lists.add(Playlist(o.getLong("id"), name, list, byDj.toSet(), o.optJSONObject("added")?.let { a -> a.keySet().associateWith(a::getLong) }.orEmpty()))
+            }
             creatorNames = all.getJSONArray("creators").strings()
             all.getJSONObject("downloads").let { d -> for (k in d.keys()) files[k] = d.getString(k) }
             return true

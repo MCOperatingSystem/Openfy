@@ -168,6 +168,67 @@ class DjTest {
         assertEquals(1.0, o[d.id]!!, 1e-9)
     }
 
+    @Test fun `a song put in a playlist is liked, one the DJ put there isn't`() {
+        val lib = library()
+        val (a, b, c, d) = World().songs
+        val list = lib.newPlaylist("Mine", listOf(a))
+        lib.add(list.id, b)
+        lib.add(list.id, c, byDj = true)
+        fun liked() = lib.opinions().associate { it.song.id to it.liked }
+        assertEquals(setOf(a.id, b.id), liked().filterValues { it > 0.5 }.keys)
+        assertEquals(2, liked().size)
+        // played to the end in the playlist: no more and no less than neutral for the DJ's song
+        lib.happened(c, What.FINISHED)
+        assertEquals(0.0, liked()[c.id]!!, 1e-9)
+        // the person adds the DJ's song too
+        lib.add(list.id, c)
+        assertTrue(liked()[c.id]!! > 0.5)
+        // a skip is a dislike there too, and taking a song out takes the opinion with it
+        lib.happened(b, What.SKIPPED, 0.9)
+        assertTrue(liked()[b.id]!! < 0)
+        assertTrue(library().opinions().single { it.song.id == b.id }.liked < 0)
+        lib.remove(list.id, a.id)
+        assertNull(liked()[a.id])
+        // the DJ takes back only its own
+        lib.add(list.id, d, byDj = true)
+        lib.takeBack(list.id, listOf(c.id, d.id))
+        assertEquals(listOf(b.id, c.id), library().playlist(list.id)!!.songs)
+        val made = lib.newPlaylist("Made for you", listOf(d), byDj = true)
+        assertEquals(setOf(d.id), library().playlist(made.id)!!.byDj)
+        assertNull(liked()[d.id])
+    }
+
+    @Test fun `playing to the end never makes a genre liked`() {
+        val world = World()
+        val lib = library()
+        val dj = Dj(lib, world, world, Random(2))
+        repeat(60) { lib.happened(dj.pick(1).single().song, What.FINISHED) }
+        assertTrue(lib.opinions().all { it.liked == 0.0 })
+        assertTrue(lib.taste().words(true).isEmpty())
+        assertTrue(dj.pick(20).none { it.why.startsWith("Goes well") || it.why.startsWith("You like") || it.why == "One you know" })
+    }
+
+    @Test fun `a playlist goes on with songs that fit it`() {
+        val shares = (1L..8L).map { seed ->
+            val world = World(seed)
+            val lib = library(File(folder.root, "fit$seed.json"))
+            // somebody who mostly likes techno plays their jazz playlist
+            world.songs.filter { world.genreOf(it) == "Techno" }.take(10).forEach { lib.heard(it, world.listen(it)); lib.happened(it, What.LIKED) }
+            val list = lib.newPlaylist("Evening", world.songs.filter { world.genreOf(it) == "Jazz" }.take(6))
+            val dj = Dj(lib, world, world, Random(seed))
+            val start = lib.playlist(list.id)!!.songs
+            repeat(30) {
+                val song = dj.pick(1, emptyList(), lib.playlist(list.id)).single().song
+                lib.add(list.id, song, byDj = true)
+            }
+            val new = lib.songs(lib.playlist(list.id)!!.songs - start.toSet())
+            assertEquals(30, new.map { it.key }.toSet().size)
+            new.count { world.genreOf(it) == "Jazz" } / 30.0
+        }
+        println("share of songs that fit the playlist: $shares")
+        assertTrue("$shares", shares.average() > 0.8)
+    }
+
     @Test fun `remembers everything`() {
         val file = File(folder.root, "library.json")
         val world = World()

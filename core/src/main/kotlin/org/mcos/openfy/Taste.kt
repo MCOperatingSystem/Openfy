@@ -63,9 +63,9 @@ class Taste(opinions: List<Opinion>, private val sounds: Map<String, FloatArray>
     /** How unsure [guess] is. */
     fun doubt(song: Song): Double = forward(features(song)).let { sqrt(dot(it, it)) * NOISE }
 
-    /** One believable version of this taste (Thompson sampling): scoring with it tries new music when unsure. */
-    fun imagine(random: Random): (Song) -> Double {
-        val z = backward(DoubleArray(n) { random.nextGaussian() * NOISE })
+    /** One believable version of this taste (Thompson sampling): scoring with it tries new music when unsure, less so with less [daring]. */
+    fun imagine(random: Random, daring: Double = 1.0): (Song) -> Double {
+        val z = backward(DoubleArray(n) { random.nextGaussian() * NOISE * daring })
         val w = DoubleArray(n) { mean[it] + z[it] }
         return { song -> dot(w, features(song)) + (artists[artist(song)] ?: 0.0) }
     }

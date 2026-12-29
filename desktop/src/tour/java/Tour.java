@@ -95,6 +95,19 @@ public class Tour {
         press("Road trip", 10);
         until("the song in it", 10, () -> rows().contains("Play Reggae song 1"));
         picture("4-playlist");
+        // a playlist of one song goes on by itself: the DJ adds songs to it
+        press("Play all", 10);
+        until("the DJ's songs in it", 120, () -> rows().size() >= 4 && shows("Added by the DJ"));
+        String wrong = ((JLabel) texts(rowsOf().get(1)).get(0)).getText();
+        press("Skip", 60);
+        until("the DJ's song", 60, () -> playing().equals(wrong) && has("Pause"));
+        press("Skip", 60);
+        until("the skipped song gone from it", 60, () -> !rows().contains("Play " + wrong) && rows().contains("Play Reggae song 1") && rows().size() >= 3);
+        sleep(1000);
+        picture("4-never-ending");
+        press("Search", 10);
+        press("Play Reggae song 1", 10);
+        until("the song again", 60, () -> playing().equals("Reggae song 1") && has("Pause") && position() > 10);
         press("Downloads", 10);
         until("the download", 10, () -> rows().contains("Play Reggae song 1"));
 
@@ -185,6 +198,17 @@ public class Tour {
     static List<String> rows() {
         List<String> out = new ArrayList<>();
         for (Component c : all()) if (c.getClass().getSimpleName().equals("SongRow")) out.add(c.getName());
+        return out;
+    }
+    static List<Component> rowsOf() {
+        List<Component> out = new ArrayList<>();
+        for (Component c : all()) if (c.getClass().getSimpleName().equals("SongRow")) out.add(c);
+        return out;
+    }
+    static List<Component> texts(Component in) {
+        List<Component> out = new ArrayList<>();
+        walk(in, out);
+        out.removeIf(c -> !(c instanceof JLabel));
         return out;
     }
     static Component bar() { for (Component c : all()) if (c.getClass().getSimpleName().equals("PlayerBar")) return c; return null; }
