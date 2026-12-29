@@ -207,7 +207,8 @@ jobs:
           if [ ${{ matrix.system }} = debian ]; then
             export OPENFY_SOUND=1
             mkdir -p -m700 /tmp/run && export XDG_RUNTIME_DIR=/tmp/run
-            pulseaudio --daemonize=yes --exit-idle-time=-1 -n -L "module-null-sink sink_name=test" -L module-native-protocol-unix
+            # (PulseAudio refuses a home of somebody else, as GitHub gives to containers)
+            HOME=/root pulseaudio --daemonize=yes --exit-idle-time=-1 -n -L "module-null-sink sink_name=test" -L module-native-protocol-unix
             # (the app gets a home of its own, where nobody wrote down where the sound is)
             export PULSE_SERVER=unix:/tmp/run/pulse/native
           fi
