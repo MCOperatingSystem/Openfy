@@ -23,6 +23,11 @@ class Device(val id: String, val name: String, internal val key: ByteArray, @Vol
     /** The other one doesn't know this device any more. */
     @Volatile var refused = false
         internal set
+    /** One of the two has an older Openfy, which doesn't know everything that the other one keeps. (Only computers notice.) */
+    @Volatile var older = false
+        internal set
+    /** What both had when they last gave each other everything. */
+    @Volatile internal var given: Pair<String, String>? = null
 }
 
 /** When two devices were the same the last time, in words. */
@@ -66,6 +71,8 @@ abstract class Sync(protected val library: Library, private val file: File, priv
     @Volatile var moodGone: () -> Unit = {}
     @Volatile var log: (String, Throwable?) -> Unit = { _, _ -> }
 
+    /** (another one in tests) */
+    internal var print: () -> String = library::fingerprint
     private val merging = Any()
     @Volatile private var answer = CompletableFuture<Boolean>()
     @Volatile private var talking: Wire? = null
@@ -126,11 +133,13 @@ abstract class Sync(protected val library: Library, private val file: File, priv
         talking = wire
         say(Meeting.Compare(theirName, number))
         // (what this person says goes out as soon as they say it)
-        thread(isDaemon = true) {
+        val saying = thread(isDaemon = true) {
             try { if (mine.get(180, TimeUnit.SECONDS)) wire.send(JSONObject().put("same", true)) else wire.close() } catch (e: Exception) { try { wire.close() } catch (e: IOException) { } }
         }
         val same = try { wire.receive().optBoolean("same") && mine.get(180, TimeUnit.SECONDS) } catch (e: Exception) { log("Not connected", e); false }
         mine.complete(false)
+        // (nothing else may be sent before it)
+        saying.join()
         talking = null
         if (!same) {
             if (meeting is Meeting.Compare) say(Meeting.Failed(theirName))
@@ -144,25 +153,28 @@ abstract class Sync(protected val library: Library, private val file: File, priv
     }
 
     // -- the same on both
-    /** Gives each other what they have, when it isn't the same already. True when it was. */
-    internal fun exchange(wire: Wire, device: Device, caller: Boolean): Boolean = synchronized(merging) {
+    /** Gives each other what they have, when it isn't the same already. */
+    internal fun exchange(wire: Wire, device: Device, caller: Boolean): Unit = synchronized(merging) {
         wire.patience(30_000)
         fun swap(mine: JSONObject): JSONObject = if (caller) { wire.send(mine); wire.receive() } else wire.receive().also { wire.send(mine) }
-        val mine = library.fingerprint()
-        val same = swap(JSONObject().put("fingerprint", mine)).getString("fingerprint") == mine
-        if (!same) {
+        val mine = print()
+        val other = swap(JSONObject().put("fingerprint", mine)).getString("fingerprint")
+        // (an older and a newer Openfy never become the same: they only try again when something changed on one of them)
+        val older = caller && other != mine && device.given == mine to other
+        if (other != mine && !older) {
             wire.patience(120_000)
             val theirs = swap(library.toShare())
             val sounds = swap(library.soundsFor(theirs))
             if (library.merge(theirs, sounds, first = !device.met)) moodGone()
+            device.given = mine to other
             log("In sync with ${device.name}", null)
         }
-        val news = device.refused || !device.met || System.currentTimeMillis() - device.last > 60_000
+        val news = device.refused || device.older != older || !device.met || System.currentTimeMillis() - device.last > 60_000
         device.refused = false
+        device.older = older
         device.met = true
         device.last = System.currentTimeMillis()
         if (news) { save(); changed() }
-        same
     }
 
     companion object { const val PORT = 47823 }
@@ -233,8 +245,6 @@ private fun said(caller: JSONObject, opened: JSONObject, called: JSONObject) = S
 class SyncComputer(library: Library, file: File, name: String, private val port: Int = PORT, private val places: () -> List<String> = ::neighbours, private val every: Long = 15_000) : Sync(library, file, name) {
     private val wake = Semaphore(0)
     private var looked = 0L
-    private val quietUntil = HashMap<String, Long>()
-    private val inARow = HashMap<String, Int>()
 
     init { thread(isDaemon = true, name = "sync") { while (true) { try { syncAll() } catch (e: Exception) { log("Sync", e) }; wake.tryAcquire(every, TimeUnit.MILLISECONDS); wake.drainPermits() } } }
 
@@ -242,7 +252,7 @@ class SyncComputer(library: Library, file: File, name: String, private val port:
     fun soon() { if (devices.isNotEmpty()) wake.release() }
 
     private fun syncAll() {
-        val lost = devices.filter { d -> (quietUntil[d.id] ?: 0) < System.currentTimeMillis() && !sync(d, d.address) }
+        val lost = devices.filter { !sync(it, it.address) }
         if (lost.isEmpty() || System.currentTimeMillis() - looked < 180_000) return
         looked = System.currentTimeMillis()
         for (place in find()) for (d in lost) if (sync(d, place)) break
@@ -250,7 +260,7 @@ class SyncComputer(library: Library, file: File, name: String, private val port:
 
     /** False when it isn't there. */
     private fun sync(device: Device, address: String?): Boolean {
-        val same = try {
+        try {
             call(address ?: return false) { wire ->
                 val nonce = Secrets.nonce()
                 wire.send(hello("sync").put("nonce", nonce.text()))
@@ -265,10 +275,6 @@ class SyncComputer(library: Library, file: File, name: String, private val port:
             if (e !is IOException) log("Couldn't sync with ${device.name}", e)
             return false
         }
-        // (when two can't become the same, such as an older and a newer Openfy, they don't try all the time)
-        val tries = if (same) 0 else (inARow[device.id] ?: 0) + 1
-        inARow[device.id] = tries
-        if (tries >= 5) { inARow[device.id] = 0; quietUntil[device.id] = System.currentTimeMillis() + 600_000 }
         return true
     }
 

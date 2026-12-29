@@ -45,6 +45,29 @@ class SyncTest {
         return a.number
     }
 
+    @Test fun `an older and a newer Openfy still give each other every new playlist at once`() {
+        val (mine, theirs) = library("phone") to library("pc")
+        val phone = SyncPhone(mine, file("phone.sync"), "phone", port).also { it.print = { mine.fingerprint() + " older" } }
+        val pc = computer(theirs)
+        var times = 0
+        pc.log = { what, _ -> if (what.startsWith("In sync")) times++ }
+        theirs.newPlaylist("First", songs.take(3))
+        connect(phone, pc)
+        until("the first") { mine.playlists().size == 1 }
+        until("the computer says so") { pc.devices.single().older }
+        // they don't send everything again and again (they talk 5 times a second here)
+        val before = times
+        Thread.sleep(2500)
+        assertEquals(before, times)
+        for (n in 1..6) {
+            val list = theirs.newPlaylist("On the computer $n", songs.take(n))
+            pc.soon()
+            until("the computer's $n", 3) { mine.playlist(list.id)?.songs?.size == n }
+            val other = mine.newPlaylist("On the phone $n", songs.take(n))
+            until("the phone's $n", 3) { theirs.playlist(other.id)?.songs?.size == n }
+        }
+    }
+
     @Test fun `connected once, they stay the same`() {
         val (mine, theirs) = library("phone") to library("pc")
         val (a, b, c) = songs

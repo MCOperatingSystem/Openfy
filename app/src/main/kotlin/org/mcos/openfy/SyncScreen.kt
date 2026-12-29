@@ -41,6 +41,7 @@ fun SyncScreen(back: () -> Unit) {
     val app = LocalContext.current.app
     val sync = app.sync
     app.syncs  // (read again after every change)
+    app.changes
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var stopping by remember { mutableStateOf<Device?>(null) }
     LaunchedEffect(app.syncs) { while (true) { now = System.currentTimeMillis(); delay(10_000) } }
@@ -66,6 +67,8 @@ fun SyncScreen(back: () -> Unit) {
             Column(Modifier.padding(16.dp)) {
                 Text(d.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(if (d.last == 0L) "Connected. It syncs when Openfy is open on both." else ago(d.last, now), color = muted)
+                val playlists = app.library.playlists().size
+                if (d.last != 0L) Text(when (playlists) { 0 -> "No playlists yet."; 1 -> "Your playlist is on both: here under Library, on your computer on the left."; else -> "Your $playlists playlists are on both: here under Library, on your computer on the left." }, color = muted)
                 TextButton({ stopping = d }) { Text("Stop syncing") }
             }
         }
