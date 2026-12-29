@@ -54,7 +54,7 @@ jobs:
           APP_VERSION: ${{ needs.version.outputs.version }}
         run: |
           gradle :app:assembleRelease :app:assembleDebug
-          mkdir out
+          mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk "out/openfy-$APP_VERSION.apk"
           cp app/build/outputs/apk/debug/app-debug.apk out/openfy-test.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" verify --print-certs "out/openfy-$APP_VERSION.apk"
