@@ -9,7 +9,7 @@ Music from YouTube on your phone and your computer, with a small AI DJ that lear
 - **Moods**: create as many as you like. Each one is a DJ of its own that starts from nothing and only learns while that mood is chosen. The name is only a name.
 - **Playlists that never end**: the DJ knows that you like the songs you add, and near the end of a playlist it adds more like them. Skip one of its songs and it's out again.
 - **Download playlist**: a switch that keeps a playlist (or your liked songs) as MP3s in Music/Openfy. Songs you add are downloaded, songs you take out are deleted. Any single song can be saved as an MP3 too.
-- Search and liked songs.
+- Search and liked songs. Any song can be rated from 1 to 10 at any time, while it plays or in a list, and the DJ learns it at once.
 - On the phone it plays with the screen off, with the buttons on the lock screen and on headphones. On Linux the media keys and the player in the panel work.
 
 There is no account. What you listen to and what the DJ learned stay on your device.

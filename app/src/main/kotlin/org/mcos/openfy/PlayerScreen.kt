@@ -86,6 +86,13 @@ fun PlayerScreen(close: () -> Unit) {
                 }
             }
         }
+        item {
+            val rated = app.library.rating(song.id)
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (rated == null) "Rate this song" else "Your rating: $rated of 10", Modifier.padding(bottom = 4.dp), color = muted, style = MaterialTheme.typography.bodyMedium)
+                Numbers(rated) { app.rate(song, it) }
+            }
+        }
         val next = music.queue.drop(music.index + 1)
         if (next.isNotEmpty()) item { Column(Modifier.fillMaxWidth()) { Heading("Up next") } }
         itemsIndexed(next) { i, s ->
