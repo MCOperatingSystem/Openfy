@@ -22,7 +22,7 @@ class App(data: File = Computer.data, cache: File = Computer.cache, music: File 
     val settings = Properties().apply { if (settingsFile.exists()) settingsFile.inputStream().use(::load) }
     fun saveSettings() = try { settingsFile.outputStream().use { settings.store(it, null) } } catch (e: Exception) { log("Couldn't save the settings", e) }
 
-    val source: Source = System.getProperty("openfy.source")?.let(::Pretend) ?: YouTube(aac = true)
+    val source: Source = Steady(System.getProperty("openfy.source")?.let(::Pretend) ?: YouTube(aac = true))
     val files = SongFiles(File(cache, "songs"), source)
     val ear = ComputerEar(files)
     val library = Library(File(data, "library.json")).also { it.changed = { scope.launch { changed(); downloads.sync() } } }
@@ -48,9 +48,21 @@ class App(data: File = Computer.data, cache: File = Computer.cache, music: File 
         }
     }
 
+    init {
+        // (the newest messages stay in a file, for when somebody wants to know what went wrong)
+        logFile = File(data, "log.txt").also { if (it.length() > 300_000) it.delete() }
+        log("Openfy $version starts")
+    }
+
     companion object {
+        private var logFile: File? = null
         val version: String by lazy { App::class.java.getResource("/version.txt")!!.readText().trim() }
-        fun log(what: String, e: Throwable? = null) = System.err.println("Openfy: $what" + (e?.let { ": " + it.stackTraceToString().lines().take(12).joinToString("\n") } ?: ""))
+        @Synchronized fun log(what: String, e: Throwable? = null) {
+            // (every cause, without most of where it came from)
+            val why = generateSequence(e) { it.cause }.take(5).joinToString("") { "\n  $it" + it.stackTrace.take(3).joinToString("") { at -> "\n    at $at" } }
+            System.err.println("Openfy: $what$why")
+            try { logFile?.appendText("${java.time.LocalDateTime.now().withNano(0)} $what$why\n") } catch (e: Exception) { }
+        }
     }
 }
 

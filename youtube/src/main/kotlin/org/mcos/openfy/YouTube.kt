@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.mcos.openfy
 
+import org.json.JSONObject
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
+import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
+import org.schabi.newpipe.extractor.exceptions.PaidContentException
+import org.schabi.newpipe.extractor.exceptions.PrivateContentException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
+import org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -68,7 +75,54 @@ class YouTube(private val aac: Boolean = false) : Source {
         return search(genre.words).filter { it.pickable }.ifEmpty { search("${genre.name} song") }
     }
 
+    /**
+     * In some of its sessions YouTube only gives out the first megabyte of a song (since the summer of
+     * 2026). Every call here is a new session, so the address is tried out: when it's one of those,
+     * another of YouTube's apps is asked, and after that [Steady] asks again.
+     */
     override fun audio(id: String): String {
+        val address = usual(id)
+        if (whole(address)) return address
+        return try { other(id)?.takeIf(::whole) } catch (e: Exception) { null } ?: throw IOException("YouTube only gives out the beginning of the song")
+    }
+
+    override fun hopeless(e: Throwable) = e is ReCaptchaException || e is SignInConfirmNotBotException || e is PrivateContentException ||
+        e is PaidContentException || e is AgeRestrictedContentException || e is GeographicRestrictionException || e is YoutubeMusicPremiumContentException
+
+    /** Whether the end of the file can be had too. */
+    private fun whole(address: String): Boolean {
+        val size = Regex("[?&]clen=(\\d+)").find(address)?.groupValues?.get(1)?.toLongOrNull() ?: return true
+        if (size <= 1_000_000) return true
+        val c = URL(address).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 8000
+            c.readTimeout = 8000
+            c.setRequestProperty("Range", "bytes=${size - 2}-${size - 1}")
+            return c.responseCode < 400
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** The sound as YouTube gives it to its app for people who make videos (yt-dlp uses it for the same reason). */
+    private fun other(id: String): String? {
+        val client = JSONObject().put("clientName", "IOS_PRODUCER").put("clientVersion", "0.147.945").put("deviceMake", "Apple")
+            .put("deviceModel", "iPhone16,2").put("osName", "iPhone").put("osVersion", "18.3.2.22D82").put("hl", "en").put("gl", "US")
+        fun ask(what: String, more: JSONObject): JSONObject {
+            val body = more.put("context", JSONObject().put("client", client)).toString().toByteArray()
+            val answer = Web.execute(Request.newBuilder().post("https://www.youtube.com/youtubei/v1/$what?prettyPrint=false", body)
+                .setHeader("Content-Type", "application/json").setHeader("X-YouTube-Client-Name", "92").setHeader("X-YouTube-Client-Version", "0.147.945")
+                .setHeader("User-Agent", "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)").build())
+            return JSONObject(answer.responseBody())
+        }
+        client.put("visitorData", ask("visitor_id", JSONObject()).getJSONObject("responseContext").getString("visitorData"))
+        val formats = ask("player", JSONObject().put("videoId", id).put("contentCheckOk", true).put("racyCheckOk", true))
+            .getJSONObject("streamingData").getJSONArray("adaptiveFormats")
+        // (140 is the same M4A file that every other way gives)
+        return (0 until formats.length()).map(formats::getJSONObject).firstOrNull { it.optInt("itag") == 140 && it.has("url") }?.getString("url")
+    }
+
+    private fun usual(id: String): String {
         val streams = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$id").audioStreams
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && (!aac || it.format == MediaFormat.M4A) }
         // (dubbed videos have several languages: the first is the original)

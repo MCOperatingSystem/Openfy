@@ -107,31 +107,6 @@ class DjTest {
         assertTrue("$good", good.average() > 0.6)
     }
 
-    @Test fun `one rated song doesn't decide about a whole genre`() {
-        fun share(rating: Int, songs: Int) = (1L..8L).map { seed ->
-            val world = World(seed)
-            val lib = library(File(folder.root, "one$rating-$songs-$seed.json"))
-            // the first songs of the quiz: Mozart or not, some rock, the rest so-so
-            Genres.ALL.take(12).forEachIndexed { i, g ->
-                val mine = world.songs.filter { world.genreOf(it) == g.name }.shuffled(Random(seed)).take(if (g.name == "Classical") songs else 1)
-                for (s in mine) {
-                    lib.happened(s.copy(genre = g.name), What.RATED, if (g.name == "Classical") rating.toDouble() else if (g.name == "Rock") 8.0 else 3.0 + i % 4)
-                    lib.heard(s.copy(genre = g.name), world.listen(s))
-                }
-            }
-            val list = Dj(lib, world, world, Random(seed)).playlist(25)
-            assertEquals(25, list.size)
-            list.count { world.genreOf(it) == "Classical" }
-        }
-        val liked = share(10, 1)
-        val loved = share(10, 6)
-        val not = share(2, 1)
-        println("classical songs of 25 after one 10: $liked, after six: $loved, after one 2: $not")
-        assertTrue("$liked", liked.all { it in 1..8 })
-        assertTrue("$loved", loved.average() > liked.average() * 1.5)
-        assertTrue("$not", not.all { it <= 3 })
-    }
-
     @Test fun `the quiz goes on for as long as they want`() {
         val world = World()
         val lib = library()

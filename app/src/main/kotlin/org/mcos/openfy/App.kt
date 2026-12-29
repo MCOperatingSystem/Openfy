@@ -19,7 +19,7 @@ import java.io.File
 
 class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val source: Source by lazy { musicSource() }
+    val source: Source by lazy { Steady(musicSource()) }
     val sound by lazy { SongSound(this, source) }
     val ear by lazy { PhoneEar(this) }
     lateinit var library: Library
