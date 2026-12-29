@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.mcos.openfy
 
+import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
@@ -21,8 +22,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 
-/** Finds music on YouTube (with NewPipe Extractor: no account, no key). */
-class YouTube : Source {
+/** Finds music on YouTube (with NewPipe Extractor: no account, no key). [aac]: only give out sound as M4A/AAC, which every song has. */
+class YouTube(private val aac: Boolean = false) : Source {
     private val service = ServiceList.YouTube
 
     init {
@@ -69,7 +70,7 @@ class YouTube : Source {
 
     override fun audio(id: String): String {
         val streams = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$id").audioStreams
-            .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && (!aac || it.format == MediaFormat.M4A) }
         // (dubbed videos have several languages: the first is the original)
         val original = streams.firstOrNull()?.audioTrackId
         return streams.filter { it.audioTrackId == original }.maxByOrNull { it.averageBitrate }?.content

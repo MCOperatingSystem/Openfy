@@ -13,13 +13,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  apk:
+  version:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -33,6 +31,13 @@ jobs:
             version=0.0.1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  apk:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -46,7 +51,7 @@ jobs:
         run: gradle :core:test :youtube:test
       - name: Build the APKs
         env:
-          APP_VERSION: ${{ steps.v.outputs.version }}
+          APP_VERSION: ${{ needs.version.outputs.version }}
         run: |
           gradle :app:assembleRelease :app:assembleDebug
           mkdir out
@@ -105,24 +110,235 @@ jobs:
         continue-on-error: true
         env:
           TOKEN: ${{ github.token }}
-          BRANCH: emulator-screenshots-${{ matrix.api }}
+        run: bash tests/keep-pictures.sh shots emulator-screenshots-${{ matrix.api }}
+
+  # The app for computers: the same Java files run everywhere
+  computers:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Test and build
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
         run: |
-          cd shots
-          git init -q -b "$BRANCH"
-          git add .
-          git -c user.name=openfy-ci -c user.email=ci@users.noreply.github.com commit -qm "Screens of ${GITHUB_SHA}"
-          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
+          gradle -PnoAndroid :desktop:test :desktop:stage :desktop:tour
+          packaging/stage.sh
+          packaging/debian/build-deb.sh "$APP_VERSION"
+          python3 tests/pretend.py --prepare out/sounds
+      - uses: actions/upload-artifact@v4
+        with:
+          name: computers
+          path: |
+            out/lib
+            out/stage
+            out/tour.jar
+            out/sounds
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-deb
+          path: out/*.deb
+
+  # Each package is built, installed and used like a person would (tests/desktop.py)
+  linux:
+    name: ${{ matrix.system }} (${{ matrix.chip }})
+    needs: [version, computers]
+    runs-on: ${{ matrix.chip == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    container: ${{ matrix.image }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: debian, chip: intel, image: "debian:trixie"}
+          - {system: debian, chip: arm, image: "debian:trixie"}
+          - {system: fedora, chip: intel, image: "fedora:latest"}
+          - {system: arch, chip: intel, image: "archlinux:latest"}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      OPENFY_SOUNDS: ${{ github.workspace }}/out/sounds
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: computers
+          path: out
+      - uses: actions/download-artifact@v4
+        if: matrix.system == 'debian'
+        with:
+          name: package-deb
+          path: out
+      - name: Build and install the package
+        run: |
+          chmod +x out/stage/usr/bin/*
+          case ${{ matrix.system }} in
+            debian)
+              apt-get update
+              apt-get install -y xvfb xauth python3 git pulseaudio libasound2-plugins ./out/*.deb ;;
+            fedora)
+              dnf -y install rpm-build
+              rpmbuild -bb --define "_topdir $PWD/rpm" --define "app_version $VERSION" --define "stage_dir $PWD/out/stage" packaging/openfy.spec
+              cp rpm/RPMS/noarch/*.rpm out/
+              dnf -y install xorg-x11-server-Xvfb xauth python3 git which out/*.rpm ;;
+            arch)
+              pacman -Syu --noconfirm --needed base-devel
+              useradd -m builder
+              mkdir /tmp/pkg
+              sed "s/^pkgver=.*/pkgver=$VERSION/" packaging/arch/PKGBUILD > /tmp/pkg/PKGBUILD
+              chown -R builder /tmp/pkg
+              su builder -c "cd /tmp/pkg && OPENFY_STAGE='$PWD/out/stage' makepkg --nodeps --noconfirm"
+              cp /tmp/pkg/*.pkg.tar.zst out/
+              pacman -S --noconfirm --needed jre-openjdk xorg-server-xvfb xorg-xauth python git
+              pacman -U --noconfirm out/*.pkg.tar.zst ;;
+          esac
+      - name: Use it like a person
+        run: |
+          openfy --version
+          # (on Debian through real sound, into speakers that don't exist)
+          if [ ${{ matrix.system }} = debian ]; then
+            export OPENFY_SOUND=1
+            mkdir -p -m700 /tmp/run && export XDG_RUNTIME_DIR=/tmp/run
+            # (PulseAudio refuses a home of somebody else, as GitHub gives to containers)
+            HOME=/root pulseaudio --daemonize=yes --exit-idle-time=-1 -n -L "module-null-sink sink_name=test" -L module-native-protocol-unix
+            # (the app gets a home of its own, where nobody wrote down where the sound is)
+            export PULSE_SERVER=unix:/tmp/run/pulse/native
+          fi
+          xvfb-run -a -s "-screen 0 1280x900x24" python3 tests/desktop.py out/tour.jar shots openfy
+      - name: Keep the pictures on a branch of their own
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          TOKEN: ${{ github.token }}
+        run: bash tests/keep-pictures.sh shots screenshots-${{ matrix.system }}-${{ matrix.chip }}
+      - uses: actions/upload-artifact@v4
+        if: matrix.system != 'debian'
+        with:
+          name: package-${{ matrix.system }}
+          path: |
+            out/*.rpm
+            out/*.pkg.tar.zst
+
+  windows:
+    name: windows (${{ matrix.chip }})
+    needs: [version, computers]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {chip: intel, runner: windows-latest}
+          - {chip: arm, runner: windows-11-arm}
+    env:
+      OPENFY_SOUNDS: ${{ github.workspace }}/out/sounds
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@v4
+        with:
+          name: computers
+          path: out
+      - name: Build the installer
+        shell: pwsh
+        run: packaging/windows/build.ps1 -Version ${{ needs.version.outputs.version }}
+      - name: Install it, use it, remove it
+        shell: pwsh
+        run: packaging/windows/try.ps1
+      - name: Keep the pictures on a branch of their own
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: bash tests/keep-pictures.sh shots screenshots-windows-${{ matrix.chip }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows-${{ matrix.chip }}
+          path: out/*.exe
+
+  # The Mac version. Nobody tests it on a real Mac, and its file name, first start and the release say so.
+  mac:
+    name: mac (${{ matrix.chip }})
+    needs: [version, computers]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {chip: apple-silicon, runner: macos-15}
+          - {chip: intel, runner: macos-15-intel}
+    env:
+      OPENFY_SOUNDS: ${{ github.workspace }}/out/sounds
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: computers
+          path: out
+      - name: Build the app
+        run: packaging/mac/build.sh ${{ needs.version.outputs.version }}
+      - uses: Kinggregv2/MCOS-store/mac-kit@main
+        with:
+          name: Openfy
+          slug: openfy
+          version: ${{ needs.version.outputs.version }}
+          pip: pillow
+          made: "yes"
+      - name: Use it like a person
+        run: python3 tests/desktop.py out/tour.jar shots dist/Openfy.app/Contents/MacOS/Openfy
+      - name: Keep the pictures on a branch of their own
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          TOKEN: ${{ github.token }}
+        run: bash tests/keep-pictures.sh shots screenshots-mac-${{ matrix.chip }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-mac-${{ matrix.chip }}
+          path: out/*.dmg
 
   release:
-    if: github.event_name == 'push'
-    needs: [apk, android]
+    # (GitHub sometimes finds no free Mac: the release goes out without that .dmg then)
+    if: >-
+      !cancelled() && github.event_name == 'push' && needs.apk.result == 'success' && needs.android.result == 'success' &&
+      needs.linux.result == 'success' && needs.windows.result == 'success' && needs.mac.result != 'failure'
+    needs: [version, apk, android, linux, windows, mac]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: apks
+          path: apks
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
           path: out
+          merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v${{ needs.apk.outputs.version }}
-        run: gh release create "$TAG" "out/openfy-${TAG#v}.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Openfy $TAG" --generate-notes --latest
+          TAG: v${{ needs.version.outputs.version }}
+          NOTE: "**Mac:** the Mac version (.dmg) is not tested. Nobody has tried it on a real Mac, so parts of it may not work."
+        run: |
+          mv "apks/openfy-${TAG#v}.apk" out/
+          ls -l out
+          gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Openfy $TAG" --notes "$NOTE" --generate-notes --latest

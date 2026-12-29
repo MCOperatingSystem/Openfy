@@ -1,0 +1,15 @@
+# Arch package of Openfy, from out/stage (packaging/stage.sh), which is OPENFY_STAGE
+pkgname=openfy
+pkgver=0.0.0
+pkgrel=1
+pkgdesc="Music from YouTube, with a small AI as your DJ"
+arch=(any)
+url="https://github.com/MCOperatingSystem/Openfy"
+license=(GPL-3.0-or-later)
+# (Java opens no window without any font; libpulse's pacat plays the sound where ALSA doesn't lead to PipeWire)
+depends=('java-runtime>=17' alsa-lib libpulse libxi libxrender libxtst libxext fontconfig ttf-font hicolor-icon-theme)
+optdepends=('pipewire-alsa: sound through ALSA')
+
+package() {
+    cp -a "${OPENFY_STAGE:?}/." "$pkgdir/"
+}
