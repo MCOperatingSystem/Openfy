@@ -59,6 +59,11 @@ def screen():
             walk(child, at)
 
     walk(root, (0, 0, 0, 0))
+    # (Android's own home screen can hang on a slow emulator: wait for it. Openfy hanging still fails)
+    wait = [at for t, at in found if t == "Wait"]
+    if wait and any(t in ("Pixel Launcher isn't responding", "System UI isn't responding", "Process system isn't responding") for t, _ in found):
+        touch(wait[0])
+        return []
     return found
 
 
@@ -79,10 +84,6 @@ def see(*words, timeout=90):
                 a, b = text.lower(), w.lower()
                 if a == b or (b.endswith("*") and a.startswith(b[:-1])):
                     return at
-        # (Android's own home screen can hang on a slow emulator: wait for it. Openfy hanging still fails)
-        wait = [at for t, at in seen if t == "Wait"]
-        if wait and any(t in ("Pixel Launcher isn't responding", "System UI isn't responding", "Process system isn't responding") for t, _ in seen):
-            touch(wait[0])
         crashed()
         time.sleep(0.5)
     raise AssertionError(f"Never saw {words}. On the screen: {[t for t, _ in seen]}")
@@ -135,6 +136,15 @@ def playing():
     out = adb("shell", "dumpsys", "media_session").decode(errors="replace")
     part = out[out.find(APP):] if APP in out else ""
     return re.search(r"state=PlaybackState \{state=(PLAYING\(3\)|3)", part) is not None
+
+
+def session():
+    """What Android knows about Openfy's player: (state and position, title)."""
+    out = adb("shell", "dumpsys", "media_session").decode(errors="replace")
+    part = out[out.find(APP):] if APP in out else ""
+    state = re.search(r"state=PlaybackState \{[^}]*?actions", part)
+    title = re.search(r"description=(.*? song \d+)", part)
+    return state and state[0], title and title[1]
 
 
 def main():
@@ -206,9 +216,12 @@ def main():
     width = int(re.search(r"(\d+)x", adb("shell", "wm", "size").decode())[1])
     y = y1 - (y2 - y1)
     adb("shell", "input", "swipe", str(width // 4), str(y), str(int(width * 0.89)), str(y), "600")
+    ended = session()[1]
     until("the finished song is noticed", lambda: happened("FINISHED"), timeout=60)
     assert len(happened("SKIPPED")) == 1
-    until("the next song plays", playing)
+    # (on a slow emulator the DJ may still be choosing it; then "next" would mean that one)
+    until("the next song plays", lambda: playing() and (now := session()[1]) and now != ended, timeout=240)
+    print("before the headphone button:", ended, session(), flush=True)
 
     print("With the screen off, and an address that stopped working", flush=True)
     pretend.EXPIRED.update(pretend.GIVEN)
@@ -221,7 +234,11 @@ def main():
         adb("shell", "input", "keyevent", "223")
         time.sleep(3)
         adb("shell", "cmd", "media_session", "dispatch", "next")
-    until("headphone buttons work", lambda: len(happened("SKIPPED")) == 2)
+    try:
+        until("headphone buttons work", lambda: len(happened("SKIPPED")) == 2)
+    except AssertionError:
+        print("after it:", session(), [e[1:3] for e in library()["events"][-4:]], flush=True)
+        raise
     time.sleep(8)
     assert playing(), "The music stopped with the screen off"
     adb("shell", "input", "keyevent", "224")
