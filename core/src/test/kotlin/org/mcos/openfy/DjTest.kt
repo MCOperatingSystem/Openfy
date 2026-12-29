@@ -124,6 +124,42 @@ class DjTest {
         assertTrue(late.toSet().size > 10 && late.count { it == "Blues" } > 15)
     }
 
+    @Test fun `the quiz stops asking about what they surely don't like, and fine-tunes the rest`() {
+        val world = World()
+        val lib = library()
+        val quiz = Quiz(lib, world, world, Random(7))
+        // likes blues and pop, but only half of the pop artists, and gave the first country song a low rating by chance
+        fun half(s: Song) = s.artist.last().digitToInt() % 2 == 0
+        var country = 0
+        val asked = (1..160).map {
+            quiz.next().also { s ->
+                val g = world.genreOf(s)
+                quiz.rate(s, when {
+                    g == "Blues" -> 9
+                    g == "Pop" -> if (half(s)) 9 else 2
+                    g == "Country" -> if (country++ == 0) 2 else 8
+                    else -> 2
+                })
+                quiz.hear(s)
+            }
+        }
+        for (g in Genres.ALL) {
+            val mine = asked.filter { it.genre == g.name }
+            if (g.name in setOf("Blues", "Pop", "Country")) assertTrue("${g.name}: ${mine.size}", mine.size > 3)
+            // never asked again once it's sure, and every song was by somebody else
+            else { assertTrue("${g.name}: ${mine.size}", mine.size in 1..3); assertEquals(mine.size, mine.map { it.artist }.toSet().size) }
+        }
+        assertTrue(asked.filter { it.genre != null }.groupingBy { it.genre }.eachCount().count { it.value == 3 } > 15)
+        val late = asked.takeLast(40).count { world.genreOf(it) in setOf("Blues", "Pop", "Country") }
+        println("of the last 40 songs of a long quiz, $late are of genres they like")
+        // (by chance it would be 4; the pretend world is small, so by now most songs of these genres were asked)
+        assertTrue("$late", late >= 16)
+        // another time, it still knows
+        val more = Quiz(lib, world, world, Random(8)).let { q -> (1..20).map { q.next().also { s -> q.rate(s, 5) } } }
+        val sure = asked.filter { it.genre != null }.groupingBy { it.genre }.eachCount().filterValues { it == 3 }.keys - setOf("Blues", "Pop", "Country")
+        assertTrue(more.none { it.genre in sure })
+    }
+
     @Test fun `never plays what was skipped, or the same twice in a row`() {
         val world = World()
         val lib = library()
@@ -283,6 +319,45 @@ class DjTest {
         lib.downloaded(b, "b.mp3", forList = true)
         lib.happened(b, What.UNLIKED)
         assertEquals(listOf(b), lib.leftover())
+    }
+
+    @Test fun `every mood has a DJ of its own`() {
+        val world = World()
+        val lib = library()
+        fun teach(loves: String) {
+            val quiz = Quiz(lib, world, world, Random(3))
+            repeat(40) { quiz.next().let { s -> quiz.rate(s, if (world.genreOf(s) == loves) 10 else 3); quiz.hear(s) } }
+        }
+        fun share(genre: String) = Dj(lib, world, world, Random(5)).playlist(25).count { world.genreOf(it) == genre }
+        teach("Jazz")
+        val before = lib.opinions().map { it.song.id to it.liked.toFloat() }
+        val mine = lib.newPlaylist("Mine", listOf(world.songs[0]))
+        // a new mood knows nothing, whatever its name
+        val sad = lib.newMood("Jazz")
+        lib.chooseMood(sad.id)
+        assertTrue(lib.opinions().isEmpty() && lib.creators().isEmpty())
+        teach("Techno")
+        lib.add(mine.id, world.songs[1])
+        lib.happened(world.songs[2], What.LIKED)
+        val techno = share("Techno")
+        assertTrue("$techno", techno > 8 && share("Jazz") <= 3)
+        // and the first one learned nothing from it
+        lib.chooseMood(0)
+        assertEquals(before + (world.songs[0].id to 0.8f), lib.opinions().map { it.song.id to it.liked.toFloat() }.sortedBy { it.first == world.songs[0].id })
+        assertTrue(share("Jazz") > 8 && share("Techno") <= 3)
+        // hearts and playlists are for all moods
+        assertTrue(lib.isLiked(world.songs[2].id))
+        val again = library()
+        assertEquals(listOf("Main", "Jazz"), again.moods().map { it.name })
+        assertEquals(lib.opinions(sad.id).size, again.opinions(sad.id).size)
+        // deleted: its DJ is gone, and the next new one doesn't get its hearts
+        again.chooseMood(sad.id)
+        again.deleteMood(sad.id)
+        again.deleteMood(0)
+        assertEquals(0L, again.mood)
+        assertTrue(again.isLiked(world.songs[2].id))
+        assertTrue(again.opinions(again.newMood("Jazz").id).isEmpty())
+        assertEquals(1, again.moods().count { it.id == 0L })
     }
 
     @Test fun `remembers everything`() {

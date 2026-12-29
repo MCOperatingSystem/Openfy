@@ -26,7 +26,9 @@ class App(data: File = Computer.data, cache: File = Computer.cache, music: File 
     val files = SongFiles(File(cache, "songs"), source)
     val ear = ComputerEar(files)
     val library = Library(File(data, "library.json")).also { it.changed = { scope.launch { changed(); downloads.sync() } } }
-    val dj = Dj(library, source, ear)
+    private val djs = HashMap<Long, Dj>()
+    /** The DJ of the mood they're in. */
+    val dj: Dj get() = synchronized(djs) { val mood = library.mood; djs.getOrPut(mood) { Dj(library, source, ear, mood = mood) } }
     val music = Music(this)
     val downloads = Downloads(this, File(music, "Openfy"))
 
@@ -36,6 +38,18 @@ class App(data: File = Computer.data, cache: File = Computer.cache, music: File 
     }
 
     val offline: Boolean get() = try { NetworkInterface.networkInterfaces().noneMatch { it.isUp && !it.isLoopback } } catch (e: Exception) { false }
+
+    // -- moods: a separate DJ for each
+    fun chooseMood(id: Long) {
+        if (id == library.mood) return
+        library.chooseMood(id)
+        music.moodChanged()
+    }
+    fun newMood(name: String) = chooseMood(library.newMood(name).id)
+    fun deleteMood(id: Long) {
+        if (id == library.mood) chooseMood(0)
+        library.deleteMood(id)
+    }
 
     /** What went wrong, in words that help. */
     fun explain(e: Throwable?): String = generateSequence(e) { it.cause }.toList().let { all ->

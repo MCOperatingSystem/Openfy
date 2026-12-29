@@ -151,6 +151,6 @@ private fun Rating(quiz: Quiz, done: () -> Unit) {
 @Composable
 private fun Making(app: App, open: (Long) -> Unit, failed: () -> Unit) {
     val worker = rememberWorker()
-    LaunchedEffect(Unit) { worker.run({ makePlaylist(app, "Made for you") }, failed) { open(it.id); app.music.play(app.library.songs(it.songs), of = it) } }
+    LaunchedEffect(Unit) { worker.run({ makePlaylist(app) }, failed) { open(it.id); app.music.play(app.library.songs(it.songs), of = it) } }
     Waiting("Making your playlist. This takes about a minute.")
 }

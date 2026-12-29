@@ -279,6 +279,22 @@ def main():
     files = adb("shell", "ls", "/sdcard/Music/Openfy").decode().strip().splitlines()
     assert files == ["Jazz artist 4 - Jazz song 12.mp3"], files
 
+    print("Moods", flush=True)
+    adb("shell", "input", "keyevent", "4")
+    go("Home", "Start the DJ")
+    tap("Create a new mood")
+    tap("Name")
+    adb("shell", "input", "text", "Party")
+    tap("Save")
+    until("the new mood", lambda: library().get("mood") == 1)
+    adb("shell", "input", "keyevent", "4") if any("keyboard" in t.lower() for t, _ in screen()) else None
+    see("Your DJ for Party")
+    see("This DJ knows nothing*")
+    shot("7-moods")
+    tap("Main")
+    until("the first mood again", lambda: library().get("mood") == 0)
+    see("Learned from*")
+
     print("Without internet, and after a restart", flush=True)
     adb("shell", "am", "force-stop", APP)
     server.shutdown()

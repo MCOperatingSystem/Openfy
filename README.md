@@ -5,7 +5,8 @@ Music from YouTube on your phone and your computer, with a small AI DJ that lear
 **The Mac version is not tested.** Nobody has tried it on a real Mac, so parts of it may not work.
 
 - **The DJ** plays music without end. A song you play to the end is neutral, a song you skip is not your music (the sooner, the clearer), a heart or a high rating is what you love. After every song it chooses again.
-- **Find my taste**: name creators you like (or skip that), rate songs of very different genres from 1 to 10 for as long as you like, and get a playlist made for you.
+- **Find my taste**: name creators you like (or skip that), rate songs of very different genres from 1 to 10 for as long as you like, and get a playlist made for you. It stops asking about genres you surely do not like and finds out what kind of the others you do.
+- **Moods**: create as many as you like. Each one is a DJ of its own that starts from nothing and only learns while that mood is chosen. The name is only a name.
 - **Playlists that never end**: the DJ knows that you like the songs you add, and near the end of a playlist it adds more like them. Skip one of its songs and it's out again.
 - **Download playlist**: a switch that keeps a playlist (or your liked songs) as MP3s in Music/Openfy. Songs you add are downloaded, songs you take out are deleted. Any single song can be saved as an MP3 too.
 - Search and liked songs.

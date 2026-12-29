@@ -55,6 +55,7 @@ class Music(private val app: App) : Player.Listener {
     private val hearing = Dispatchers.IO.limitedParallelism(1)
     private val songs = HashMap<String, Song>()
     private var filling: Job? = null
+    private var before: String? = null  // the song that was playing when the mood changed
     /** The playlist that plays: the DJ adds songs to it when it comes to its end. */
     private var list: Long? = null
     /** What the DJ put in the playlist that plays, and that may still be skipped. */
@@ -111,6 +112,7 @@ class Music(private val app: App) : Player.Listener {
         filling?.cancel()
         filling = null
         list = null
+        before = null
         whys = emptyMap()
         DownloadService.sync(app)
         choosing = false
@@ -207,12 +209,29 @@ class Music(private val app: App) : Player.Listener {
         if (part > 0.9) finished(song) else learn(song, What.SKIPPED, part)
     }
 
+    /** Another DJ takes over: the song that plays goes on, and what comes after it is chosen by the new one. */
+    fun moodChanged() {
+        if (quiz || song == null) return
+        before = song?.id
+        filling?.cancel()
+        filling = null
+        val gone = (player.currentMediaItemIndex + 1 until player.mediaItemCount).filter { player.getMediaItemAt(it).mediaId in whys }
+            .reversed().map { i -> player.getMediaItemAt(i).mediaId.also { player.removeMediaItem(i) } }
+        list?.let { of -> app.scope.launch(writing) { app.library.takeBack(of, gone) } }
+        read()
+        fill()
+    }
+
     private fun learn(song: Song, what: What, value: Double) {
         val of = list
         val byDj = song.id in whys
+        // (a song that began in another mood says nothing about this one)
+        val counts = song.id != before
+        before = null
+        val mood = app.library.mood
         app.scope.launch {
             withContext(writing) {
-                app.library.happened(song, what, value)
+                if (counts) app.library.happened(song, what, value, mood = mood)
                 // (a song the DJ just added to the playlist, and it was wrong)
                 if (what == What.SKIPPED && of != null && byDj) app.library.takeBack(of, listOf(song.id))
             }
