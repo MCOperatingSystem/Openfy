@@ -71,6 +71,9 @@ def crashed():
     crash = adb("logcat", "-b", "crash", "-d").decode(errors="replace")
     if "org.mcos.openfy" in crash:
         raise AssertionError("Openfy crashed:\n" + crash)
+    hung = [l for l in adb("logcat", "-b", "events", "-d", "-s", "am_anr", ok=False).decode(errors="replace").splitlines() if "org.mcos.openfy" in l]
+    if hung:
+        raise AssertionError("Openfy hung:\n" + "\n".join(hung))
 
 
 def see(*words, timeout=90):
@@ -170,6 +173,9 @@ def main():
     server = pretend.serve()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     adb("logcat", "-c", ok=False)
+    adb("logcat", "-b", "events", "-c", ok=False)
+    # (Android's own home screen hangs now and then on a slow emulator, and its message would cover Openfy; crashed() sees when Openfy hangs)
+    adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     adb("install", "-r", "-g", os.path.join(APKS, "openfy-test.apk"))
     adb("shell", "am", "start", "-W", "-n", f"{APP}/org.mcos.openfy.MainActivity")
     see("Start the DJ")
