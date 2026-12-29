@@ -42,6 +42,7 @@ import javax.swing.JTextArea
 import javax.swing.ScrollPaneConstants
 import javax.swing.Scrollable
 import javax.swing.SwingUtilities
+import javax.swing.text.DefaultCaret
 
 /** Everything below each other, as wide as there is room. */
 class Stack(private val gap: Int = 0) : LayoutManager {
@@ -132,6 +133,8 @@ fun note(text: String, colour: Color = Theme.muted) = JTextArea(text).apply {
     border = BorderFactory.createEmptyBorder(4, 0, 4, 0)
     // (clicks go to what's behind it)
     highlighter = null
+    // (otherwise every new text scrolls the page to it: a playlist jumped back up all the time while it was being downloaded)
+    (caret as DefaultCaret).updatePolicy = DefaultCaret.NEVER_UPDATE
 }
 
 fun button(text: String, main: Boolean = false, icon: Icon? = null, what: () -> Unit) = JButton(text, icon).apply {
