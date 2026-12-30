@@ -4,8 +4,9 @@ Music from YouTube on your phone and your computer, with a small AI DJ that lear
 
 **The Mac version is not tested.** Nobody has tried it on a real Mac, so parts of it may not work.
 
-- **The DJ** plays music without end. A song you play to the end is neutral, a song you skip is not your music (the sooner, the clearer), a heart or a high rating is what you love. After every song it chooses again.
-- **Find my taste**: name creators and kinds of music you like (or skip that), rate songs of those and of very different genres from 1 to 10 for as long as you like, and get a playlist made for you. It stops asking about genres you surely do not like and finds out what kind of the others you do.
+- **The DJ** plays music without end. A song you play to the end is neutral, a song you skip is not your music (the sooner, the clearer), a heart or a high rating is what you love. It only ever thinks about the next song: what you like, what played before it, and what you told it.
+- **Tell the DJ** what you want in your own words: "more jazz", "less walker", "songs that are happy", "more like this". Each wish counts less with every song, until it is forgotten. You can also take it back.
+- **Find my taste**: name creators and kinds of music you like (or skip that), rate songs of those and of very different genres from 1 to 10 for as long as you like, and the DJ goes on from there. It stops asking about genres you surely do not like and finds out what kind of the others you do.
 - **Moods**: create as many as you like. Each one is a DJ of its own that starts from nothing and only learns while that mood is chosen. The name is only a name.
 - **Playlists that never end**: the DJ knows that you like the songs you add, and near the end of a playlist it adds more like them. Skip one of its songs and it's out again.
 - **Download playlist**: a switch that keeps a playlist (or your liked songs) as MP3s in Music/Openfy. Songs you add are downloaded, songs you take out are deleted. Any single song can be saved as an MP3 too.
@@ -21,7 +22,7 @@ There is no account. What you listen to and what the DJ learned stay on your dev
 It is two small parts, and both run on your device:
 
 - **The ear**: [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) by Google (4 MB, Apache 2.0) listens to three moments of a song and hears genres, instruments and moods.
-- **The taste**: a Bayesian model (`core/.../Taste.kt`) that learns from every skip, finish, heart and rating in a moment. It knows how unsure it is, and tries new music where that's worth it.
+- **The taste**: a Bayesian model (`core/.../Taste.kt`) that learns from every skip, finish, heart and rating in a moment. It also compares every song with those you judged that sound most like it, so it knows that there is pop you love and pop you hate. It knows how unsure it is, and tries new music where that's worth it.
 
 ## Building
 

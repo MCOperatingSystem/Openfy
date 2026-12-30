@@ -26,7 +26,9 @@ class App : Application() {
         private set
     private val djs = HashMap<Long, Dj>()
     /** The DJ of the mood they're in. */
-    val dj: Dj get() = synchronized(djs) { val mood = library.mood; djs.getOrPut(mood) { Dj(library, source, ear, mood = mood) } }
+    val dj: Dj get() = synchronized(djs) { val mood = library.mood; djs.getOrPut(mood) { Dj(library, source, ear, mood = mood, wishes = wishes) } }
+    /** What they told the DJ lately (in every mood). */
+    val wishes by lazy { Wishes(library) }
     val music by lazy { Music(this) }
 
     /** Goes up with every change of the library: screens that read it again when it does stay right. */

@@ -121,7 +121,7 @@ fun Openfy() {
     ) { space ->
         Box(Modifier.fillMaxSize().padding(space)) {
             when {
-                quiz -> QuizScreen(leave = { quiz = false; app.music.endQuiz() }, open = ::open)
+                quiz -> QuizScreen(leave = { quiz = false; app.music.endQuiz() }, listen = { quiz = false; player = true })
                 player -> PlayerScreen { player = false }
                 sync -> SyncScreen { sync = false }
                 tab == Tab.HOME -> HomeScreen(startQuiz = { quiz = true }, open = ::open, showPlayer = { player = true }, showSync = { sync = true })
@@ -185,17 +185,18 @@ private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: 
                     Icon(Icons.Default.PlayArrow, null)
                     Text("Start the DJ", Modifier.padding(start = 8.dp))
                 }
+                TellTheDj(Modifier.padding(top = 8.dp))
             }
         }
         Spacer(Modifier.height(12.dp))
         Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Column(Modifier.padding(16.dp)) {
-                Text("A playlist made for you", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text("Rate some songs from 1 to 10 and the DJ makes a playlist of music you'll like.", Modifier.padding(vertical = 4.dp), color = muted)
+                Text("Teach the DJ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("Rate some songs from 1 to 10 and the DJ knows what music you like.", Modifier.padding(vertical = 4.dp), color = muted)
                 Button(startQuiz, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Find my taste") }
                 if ((learned?.songs ?: 0) >= 5) {
                     if (worker.busy) Waiting("Making your playlist. This takes about a minute.")
-                    else OutlinedButton({ worker.run({ makePlaylist(app) }) { open(it.id) } }, Modifier.fillMaxWidth()) { Text("Make one from what the DJ knows") }
+                    else OutlinedButton({ worker.run({ makePlaylist(app) }) { open(it.id) } }, Modifier.fillMaxWidth()) { Text("Make a playlist of 25 songs") }
                 }
             }
         }

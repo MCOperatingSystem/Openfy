@@ -27,9 +27,9 @@ class World(seed: Long = 1) : Source, Ear {
 
     override fun search(words: String): List<Song> = songs.filter { words in it.title }
     override fun creators(words: String): List<String> = songs.map { it.artist }.distinct().filter { words in it }
-    override fun byCreator(name: String): List<Song> { check(); return songs.filter { it.artist == name } }
+    override fun byCreator(name: String): List<Song> { check(); return songs.filter { it.artist.equals(name, ignoreCase = true) } }
     override fun similar(song: Song): List<Song> { check(); return of(genreOf(song)).take(18) + songs.shuffled(random).take(7) }
-    override fun genre(genre: Genre): List<Song> { check(); return of(genre.name) }
+    override fun genre(genre: Genre): List<Song> { check(); return of(genre.name).ifEmpty { songs.shuffled(random).take(25) } }
     override fun audio(id: String) = ""
     override fun listen(song: Song): FloatArray {
         listened++

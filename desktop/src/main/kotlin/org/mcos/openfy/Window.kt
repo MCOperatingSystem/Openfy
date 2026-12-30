@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import java.awt.BorderLayout
+import java.awt.Color
 import java.awt.Component
 import java.awt.Dimension
 import java.awt.FlowLayout
@@ -220,11 +221,12 @@ class Home(private val app: App, private val window: Window) : Screen(14) {
     private var shown: Any? = null
     private val title = label("Your DJ", "h2")
     private val know = note("")
-    private val make = button("Make one from what the DJ knows") {
+    private val make = button("Make a playlist of 25 songs") {
         making = true
         refresh()
         worker.run({ makePlaylist(app) }, { making = false; refresh() }) { making = false; refresh(); window.openList(it.id) }
     }
+    private val tell = TellTheDj(app)
     private val wait = busy("Making your playlist. This takes about a minute.")
     private val thinks = Column(2)
     private val forget = button("Start the DJ over") { sure("The DJ forgets what you finished, skipped and rated. Your playlists, liked songs and downloads stay.", "Start over") { app.library.forgetTaste() } }
@@ -235,10 +237,11 @@ class Home(private val app: App, private val window: Window) : Screen(14) {
             add(title)
             add(know)
             add(row(button("Start the DJ", true, Icons.playArrow.icon(18) { Theme.onAccent }) { app.music.startDj() }))
+            add(tell)
         })
         page.add(Box().apply {
-            add(label("A playlist made for you", "h2"))
-            add(note("Rate some songs from 1 to 10 and the DJ makes a playlist of music you'll like."))
+            add(label("Teach the DJ", "h2"))
+            add(note("Rate some songs from 1 to 10 and the DJ knows what music you like."))
             add(row(button("Find my taste", true) { window.show(QuizScreen(app, window)) }, make))
             add(wait)
         })
@@ -249,6 +252,7 @@ class Home(private val app: App, private val window: Window) : Screen(14) {
     override fun refresh() {
         val now = app.library.mood to app.library.events().size
         showMoods()
+        tell.refresh()
         if (now != events) {
             events = now
             reading.run({ app.library.taste().let { Learned(it.songs, it.words(true), it.words(false)) } }) { learned = it; draw() }
@@ -296,12 +300,42 @@ fun makePlaylist(app: App): Playlist {
     return app.library.newPlaylist(if (mood.id == 0L) "Made for you" else "Made for ${mood.name}", app.dj.playlist(25), byDj = true)
 }
 
+/** Where they say what they want to hear next, and what they said lately: the fainter, the less it counts. */
+class TellTheDj(private val app: App) : Column(4) {
+    private val said = JPanel(Wrap()).apply { isOpaque = false }
+    private var shown = listOf<Wish>()
+    private val field: JTextField = searchField("Tell the DJ: more jazz, less rap, happy songs", icon = Icons.queueMusic) { tell(it) }
+
+    init { add(field); add(said); refresh() }
+
+    private fun tell(words: String) {
+        if (words.isEmpty()) return
+        if (app.music.wish(words)) field.text = "" else app.say("Tell the DJ what you want more or less of, like: more jazz")
+    }
+    fun refresh() {
+        val now = app.wishes.all
+        if (now == shown && said.isVisible == now.isNotEmpty()) return
+        shown = now
+        said.removeAll()
+        for (w in now) said.add(button(w.words, icon = Icons.close.icon(14)) { app.music.forget(w) }.apply {
+            name = "Forget ${w.words}"
+            putClientProperty("html.disable", true)
+            val by = (0.45 + 0.55 * w.strength).toFloat()
+            fun mix(a: Int, b: Int) = (a * by + b * (1 - by)).toInt()
+            foreground = Color(mix(Theme.text.red, Theme.card.red), mix(Theme.text.green, Theme.card.green), mix(Theme.text.blue, Theme.card.blue))
+        })
+        said.isVisible = now.isNotEmpty()
+        revalidate()
+        repaint()
+    }
+}
+
 /** A field to type a name into. [typed]: after every change, [enter]: with the Enter key. */
-fun searchField(hint: String, typed: (String) -> Unit = {}, enter: (String) -> Unit) = JTextField().apply {
+fun searchField(hint: String, typed: (String) -> Unit = {}, icon: Glyph = Icons.search, enter: (String) -> Unit) = JTextField().apply {
     name = hint
     getAccessibleContext().accessibleName = hint
     putClientProperty("JTextField.placeholderText", hint)
-    putClientProperty("JTextField.leadingIcon", Icons.search.icon(18) { Theme.muted })
+    putClientProperty("JTextField.leadingIcon", icon.icon(18) { Theme.muted })
     putClientProperty("JTextField.showClearButton", true)
     putClientProperty("FlatLaf.style", "margin: 8,10,8,10")
     addActionListener { enter(text.trim()) }
@@ -397,8 +431,10 @@ class ListScreen(private val app: App, private val window: Window, val id: Long)
 class UpNext(private val app: App) : Screen(6) {
     private val none = note("The DJ is choosing…")
     private val list = SongList(app)
-    init { page.add(label("Up next", "h1")); page.add(none); page.add(list) }
+    private val tell = TellTheDj(app)
+    init { page.add(label("Up next", "h1")); page.add(tell); page.add(none); page.add(list) }
     override fun refresh() {
+        tell.refresh()
         val music = app.music
         val next = if (music.quiz) emptyList() else music.queue.drop(music.index + 1)
         none.isVisible = next.isEmpty()
@@ -411,7 +447,7 @@ class UpNext(private val app: App) : Screen(6) {
 }
 
 // -- Find my taste
-/** First the creators and the kinds of music they like (both can be skipped), then songs to rate, then their playlist. */
+/** First the creators and the kinds of music they like (both can be skipped), then songs to rate, then the DJ plays. */
 class QuizScreen(private val app: App, private val window: Window) : Screen(10) {
     private val body = Column(10)
     private val worker = Worker(app)
@@ -499,7 +535,7 @@ class QuizScreen(private val app: App, private val window: Window) : Screen(10) 
         if (!q.enough) add(JProgressBar(0, Quiz.ENOUGH).apply { value = q.rated; preferredSize = Dimension(100, 6) })
         add(note(q.progress))
     }
-    private fun early(q: Quiz) = button("Make my playlist now", true) { make() }.apply { isVisible = q.enough }
+    private fun early(q: Quiz) = button("Start the DJ now", true) { app.music.startDj(); window.show(UpNext(app)) }.apply { isVisible = q.enough }
 
     private fun ask(q: Quiz) {
         song = null
@@ -529,17 +565,6 @@ class QuizScreen(private val app: App, private val window: Window) : Screen(10) 
                     add(Column(4, Insets(30, 0, 0, 0)).apply { add(label(s.title, "h2")); add(label(s.artist, colour = Theme.muted)) }, BorderLayout.CENTER)
                 },
                 note("How much do you like it?", Theme.text), numbers, row(button("I can't say") { rate(null) }, early(q)))
-        }
-    }
-
-    private fun make() {
-        song = null
-        app.music.endQuiz()
-        fill(busy("Making your playlist. This takes about a minute."))
-        worker.run({ makePlaylist(app) }, { if (!over) fill(note("The playlist couldn't be made."), row(button("Try again", true) { make() })) }) {
-            if (over) return@run
-            window.openList(it.id)
-            app.music.play(app.library.songs(it.songs), of = it)
         }
     }
 }

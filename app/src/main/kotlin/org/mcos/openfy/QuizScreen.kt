@@ -46,13 +46,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 
-/** First the creators and the kinds of music they like (both can be skipped), then songs to rate, then their playlist. */
+/** First the creators and the kinds of music they like (both can be skipped), then songs to rate, then the DJ plays. */
 @Composable
-fun QuizScreen(leave: () -> Unit, open: (Long) -> Unit) {
+fun QuizScreen(leave: () -> Unit, listen: () -> Unit) {
     val app = LocalContext.current.app
     var quiz by remember { mutableStateOf<Quiz?>(null) }
     var kinds by remember { mutableStateOf(false) }
-    var making by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Heading("Find my taste", Modifier.weight(1f))
@@ -60,7 +59,6 @@ fun QuizScreen(leave: () -> Unit, open: (Long) -> Unit) {
         }
         val q = quiz
         when {
-            making -> Making(app, open) { making = false }
             q == null && kinds -> Kinds { names ->
                 app.library.chooseKinds(names)
                 quiz = Quiz(app.library, app.source, app.ear)
@@ -69,7 +67,7 @@ fun QuizScreen(leave: () -> Unit, open: (Long) -> Unit) {
                 app.library.chooseCreators(names)
                 kinds = true
             }
-            else -> Rating(q) { app.music.endQuiz(); making = true }
+            else -> Rating(q) { app.music.endQuiz(); app.music.startDj(); listen() }
         }
     }
 }
@@ -168,13 +166,6 @@ private fun Rating(quiz: Quiz, done: () -> Unit) {
             Numbers { rate(it) }
             TextButton({ rate(null) }) { Text("I can't say") }
         }
-        if (quiz.enough) Button(done, Modifier.padding(vertical = 8.dp)) { Text("Make my playlist now") }
+        if (quiz.enough) Button(done, Modifier.padding(vertical = 8.dp)) { Text("Start the DJ now") }
     }
-}
-
-@Composable
-private fun Making(app: App, open: (Long) -> Unit, failed: () -> Unit) {
-    val worker = rememberWorker()
-    LaunchedEffect(Unit) { worker.run({ makePlaylist(app) }, failed) { open(it.id); app.music.play(app.library.songs(it.songs), of = it) } }
-    Waiting("Making your playlist. This takes about a minute.")
 }

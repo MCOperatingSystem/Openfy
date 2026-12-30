@@ -195,7 +195,7 @@ class SyncPhone(library: Library, file: File, name: String, private val port: In
         val made = ServerSocket()
         door = made
         thread(isDaemon = true, name = "sync") {
-            while (!made.isBound) try { made.reuseAddress = true; made.bind(InetSocketAddress(port)) } catch (e: IOException) { log("Can't listen yet", e); Thread.sleep(20_000) }
+            while (!made.isBound) try { made.reuseAddress = true; made.bind(InetSocketAddress(port)) } catch (e: IOException) { log("Can't listen yet", e); Thread.sleep(1000) }
             while (true) {
                 val call = try { made.accept() } catch (e: IOException) { Thread.sleep(1000); continue }
                 if (!room.tryAcquire()) { call.close(); continue }

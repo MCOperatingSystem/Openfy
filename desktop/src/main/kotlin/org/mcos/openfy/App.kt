@@ -28,7 +28,9 @@ class App(data: File = Computer.data, cache: File = Computer.cache, music: File 
     val library = Library(File(data, "library.json")).also { it.changed = { scope.launch { changed(); downloads.sync(); sync.soon() } } }
     private val djs = HashMap<Long, Dj>()
     /** The DJ of the mood they're in. */
-    val dj: Dj get() = synchronized(djs) { val mood = library.mood; djs.getOrPut(mood) { Dj(library, source, ear, mood = mood) } }
+    val dj: Dj get() = synchronized(djs) { val mood = library.mood; djs.getOrPut(mood) { Dj(library, source, ear, mood = mood, wishes = wishes) } }
+    /** What they told the DJ lately (in every mood). */
+    val wishes by lazy { Wishes(library) }
     val music = Music(this)
     val downloads = Downloads(this, File(music, "Openfy"))
 

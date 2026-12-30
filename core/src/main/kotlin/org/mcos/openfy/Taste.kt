@@ -2,6 +2,8 @@
 package org.mcos.openfy
 
 import java.util.Random
+import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /** What is known about one song: how much it was liked (-1 to 1) and how sure that is. */
@@ -18,6 +20,10 @@ class Taste(opinions: List<Opinion>, private val sounds: Map<String, FloatArray>
     private val mean: DoubleArray
     private val genreSound: Map<String?, FloatArray>
     private val artists: Map<String, Double>
+    private val near: List<FloatArray>  // how the songs they said something about sound
+    private val weights: DoubleArray
+    private val rest: DoubleArray  // how much more they liked each than the rest of this explains
+    private val reach: Double
     val songs = opinions.size
 
     init {
@@ -43,6 +49,13 @@ class Taste(opinions: List<Opinion>, private val sounds: Map<String, FloatArray>
         artists = opinions.groupBy { artist(it.song) }.mapValues { (_, all) ->
             all.sumOf { it.weight * (it.liked - dot(mean, features(it.song))) } / (all.sumOf { it.weight } + 1.0)
         }
+        // and what's still unexplained belongs to the songs that sound like it: there is pop they love and pop they hate
+        val heard = opinions.filter { it.song.id in sounds }
+        near = heard.map { sounds.getValue(it.song.id) }
+        weights = DoubleArray(near.size) { heard[it].weight }
+        rest = DoubleArray(near.size) { i -> heard[i].let { it.liked - dot(mean, features(it.song)) - (artists[artist(it.song)] ?: 0.0) } }
+        val random = Random(1)
+        reach = if (near.size < 2) 1.0 else (1..200).map { apart(near[random.nextInt(near.size)], near[random.nextInt(near.size)]) }.average() * REACH * (100.0 / near.size).pow(0.25) + 1e-6
     }
 
     private fun artist(song: Song) = song.artist.lowercase().trim()
@@ -57,8 +70,21 @@ class Taste(opinions: List<Opinion>, private val sounds: Map<String, FloatArray>
         return x
     }
 
+    /** What they thought of the songs that sound most like this one, next to what [mean] says. */
+    private fun alike(song: Song): Double {
+        val sound = sounds[song.id] ?: return 0.0
+        var sum = 0.0
+        var weight = 0.0
+        for (i in near.indices) {
+            val k = exp(-apart(near[i], sound) / reach) * weights[i]
+            sum += k * rest[i]
+            weight += k
+        }
+        return sum / (weight + 0.3)
+    }
+
     /** How much they'd like this song, about -1 to 1. */
-    fun guess(song: Song): Double = dot(mean, features(song)) + (artists[artist(song)] ?: 0.0)
+    fun guess(song: Song): Double = dot(mean, features(song)) + (artists[artist(song)] ?: 0.0) + alike(song)
 
     /** How unsure [guess] is. */
     fun doubt(song: Song): Double = forward(features(song)).let { sqrt(dot(it, it)) * NOISE }
@@ -67,7 +93,7 @@ class Taste(opinions: List<Opinion>, private val sounds: Map<String, FloatArray>
     fun imagine(random: Random, daring: Double = 1.0): (Song) -> Double {
         val z = backward(DoubleArray(n) { random.nextGaussian() * NOISE * daring })
         val w = DoubleArray(n) { mean[it] + z[it] }
-        return { song -> dot(w, features(song)) + (artists[artist(song)] ?: 0.0) }
+        return { song -> dot(w, features(song)) + (artists[artist(song)] ?: 0.0) + alike(song) }
     }
 
     /** The words for what they like most (or least), from what was heard in their songs. */
@@ -104,6 +130,13 @@ class Taste(opinions: List<Opinion>, private val sounds: Map<String, FloatArray>
         const val RIDGE = 2.0
         const val GENRE = 0.7
         const val NOISE = 0.5
+        const val REACH = 0.13  // (of 100 songs; the more it knows, the finer the differences)
+
+        fun apart(a: FloatArray, b: FloatArray): Double {
+            var s = 0f
+            for (i in a.indices) { val d = a[i] - b[i]; s += d * d }
+            return s.toDouble()
+        }
 
         fun dot(a: DoubleArray, b: DoubleArray): Double {
             var s = 0.0
