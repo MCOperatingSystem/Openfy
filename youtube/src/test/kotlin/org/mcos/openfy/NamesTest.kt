@@ -12,6 +12,7 @@ class NamesTest {
         check("estoners", "Barrington Levy - Murderer", "Barrington Levy", "Murderer")
         check("RadioheadVEVO", "Radiohead - Creep (Official Video) [HD]", "Radiohead", "Creep")
         check("Modjo", "Lady - Modjo (Official Audio)", "Modjo", "Lady")
+        check("Somebody", "Faded (8D Audio)", "Somebody", "Faded (8D Audio)")
         check("X", "(Official Video)", "X", "(Official Video)")
         check("Release", "I Feel Love (12\" Version)", "Release", "I Feel Love (12\" Version)")
     }

@@ -107,6 +107,68 @@ class WishTest {
         assertTrue(with > 0.6 && with > without + 0.25)
     }
 
+    /** A YouTube that knows some songs by name. */
+    private class Named(val world: World, vararg val named: Pair<String, List<Song>>) : Source by world {
+        override fun search(words: String) = named.firstOrNull { it.first.equals(words, ignoreCase = true) }?.second.orEmpty()
+    }
+    private fun song(title: String, artist: String, seconds: Int = 200) = Song("$title/$artist", title, artist, seconds, "")
+
+    @Test fun `what is asked for by name is YouTube's first song for it`() {
+        val drive = song("Test Drive (From How To Train Your Dragon)", "John Powell")
+        val rick = song("Never Gonna Give You Up", "Rick Astley")
+        val moon = song("Shut Up and Dance", "WALK THE MOON")
+        val walker = song("Faded", "Alan Walker")
+        val remix = song("Radioactive (Remix)", "Somebody")
+        val real = song("Radioactive", "Imagine Dragons")
+        for (seed in 1L..5L) {
+            val world = World(seed)
+            val source = Named(world, "how to train your dragon" to listOf(song("Dragon (Epic Remix)", "Somebody"), drive, song("How to Train Your Dragon Theme", "Samuel Kim")),
+                "never gonna give you up" to listOf(rick), "shut up and dance" to listOf(moon), "alan walker" to listOf(walker), "radioactive" to listOf(remix, real), "radioactive remix" to listOf(remix, real))
+            fun ask(text: String, playing: List<Song> = listOf(world.songs[0])): Triple<Library, Wishes, Dj> {
+                val lib = library("$text$seed")
+                val wishes = Wishes(lib)
+                lib.chooseNever(listOf("country"))
+                wishes.say(text, playing.lastOrNull())
+                return Triple(lib, wishes, Dj(lib, source, world, Random(seed), wishes = wishes))
+            }
+            for ((text, right) in listOf("how to train your dragon" to drive, "Play how to train your dragon, please!" to drive, "Never gonna give you up" to rick, "play shut up and dance" to moon,
+                "never gonna give you up by Rick Astley" to null, "radioactive" to real, "radioactive remix" to remix)) {
+                val (lib, wishes, dj) = ask(text)
+                val pick = dj.pick(1, listOf(world.songs[0])).single()
+                if (right != null) assertEquals(text, right to true, pick.song to pick.why.startsWith("You asked for "))
+                if (right == rick) { assertEquals(listOf("country"), lib.never()); assertEquals(listOf("more Never Gonna Give You Up"), wishes.all.map { it.words }) }
+                if (right != drive) continue
+                // it stays the answer until it plays, and then comes what goes well with it
+                assertEquals(right, dj.pick(1, listOf(world.songs[0])).single().song)
+                assertTrue(right != dj.pick(1, listOf(right)).single().song)
+                wishes.played()
+                val next = dj.pick(1, listOf(world.songs[0], right)).single()
+                assertTrue(next.why, next.song != right && !next.why.startsWith("You asked"))
+            }
+            // somebody's name isn't one song, and a genre isn't either
+            for (text in listOf("Alan Walker", "more jazz", "never rap", "less radioactive", "happy")) assertTrue(text, !ask(text).third.pick(1).single().why.startsWith("You asked"))
+        }
+    }
+
+    @Test fun `remixes and covers only for who wants them`() {
+        for (t in listOf("Faded (Remix)", "Faded - Sped Up", "Faded slowed + reverb", "Faded (Piano Cover)", "Faded [Nightcore]", "Faded Remix", "Faded (8D Audio)", "Faded (Karaoke Version)", "Dragons (Official Trailer)")) assertTrue(t, song(t, "x").version)
+        for (t in listOf("Faded", "Cover Me Up", "Faded (2022 Remaster)", "Undercover", "Discover", "Remix to Ignition", "Faded (Live)", "Tribute")) assertTrue(t, !song(t, "x").version)
+        val world = World(3)
+        val source = object : Source by world {
+            private fun List<Song>.mixed() = mapIndexed { i, s -> if (i % 2 == 0) s.copy(title = s.title + " (Remix)") else s }
+            override fun genre(genre: Genre) = world.genre(genre).mixed()
+            override fun similar(song: Song) = world.similar(song).mixed()
+        }
+        fun remixes(name: String, wish: String): Int {
+            val lib = library(name)
+            val wishes = Wishes(lib)
+            wishes.say(wish)
+            return Dj(lib, source, world, Random(3), wishes = wishes).pick(12).count { it.song.version }
+        }
+        assertEquals(0, remixes("a", "more jazz"))
+        assertTrue(remixes("b", "more remixes") > 0)
+    }
+
     @Test fun `keeps away from what was just skipped`() {
         val again = (1L..12L).map { seed ->
             val world = World(seed)

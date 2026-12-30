@@ -5,7 +5,7 @@ Music from YouTube on your phone and your computer, with a small AI DJ that lear
 **The Mac version is not tested.** Nobody has tried it on a real Mac, so parts of it may not work.
 
 - **The DJ** plays music without end. A song you play to the end is neutral, a song you skip is not your music (the sooner, the clearer), a heart or a high rating is what you love. It only ever thinks about the next song: what you like, what played before it, and what you told it.
-- **Tell the DJ** what you want in your own words: "more jazz", "less walker", "songs that are happy", "more like this". Each wish counts less with every song, until it is forgotten.
+- **Tell the DJ** what you want in your own words: "more jazz", "less walker", "songs that are happy", "more like this". Name a song, a film or a game and its first song on YouTube comes next, not a remix or a cover. Each wish counts less with every song, until it is forgotten.
 - **Never**: "never rap", "I hate country", or an artist. That stays until you take it back: the DJ listens first and does not play it, and Find my taste does not ask about it.
 - **Find my taste**: name creators, songs and kinds of music you like (or skip that), rate songs of those and of very different genres from 1 to 10 for as long as you like, and the DJ goes on from there. It stops asking about genres you surely do not like and finds out what kind of the others you do.
 - **Moods**: create as many as you like. Each one is a DJ of its own that starts from nothing and only learns while that mood is chosen. The name is only a name.

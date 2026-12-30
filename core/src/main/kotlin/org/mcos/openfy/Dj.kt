@@ -67,7 +67,17 @@ class Dj(private val library: Library, private val source: Source, private val e
 
         val out = ArrayList<Pick>()
         var failure: Exception? = null
+        versions = wantsVersions(opinions)
         for (turn in 0 until count) {
+            // a song they asked for by its name isn't a matter of taste
+            val named = try { byName(avoid + out.map { it.song }) } catch (e: Exception) { failure = e; null }
+            if (named != null) {
+                pool.remove(named.song.key)
+                blocked += named.song.key
+                chosen(named.song)
+                out += named
+                continue
+            }
             var tries = 0
             // what the person wished for comes first: as sure as it is strong
             val wish = wishes.all.filter { it.more }.shuffled(random).firstOrNull { random.nextDouble() < it.strength }
@@ -86,14 +96,47 @@ class Dj(private val library: Library, private val source: Source, private val e
             val key = found.song.key
             pool.remove(key)
             blocked += key
-            used.addLast(key)
-            while (used.size > REMEMBER) used.removeFirst()
-            recentArtists.addLast(found.song.artist.lowercase())
-            while (recentArtists.size > 3) recentArtists.removeFirst()
+            chosen(found.song)
             out += Pick(found.song, wished(found) ?: found.why)
         }
         if (out.isEmpty()) throw NoMusic("No music found", failure)
         return out
+    }
+
+    private fun chosen(song: Song) {
+        used.addLast(song.key)
+        while (used.size > REMEMBER) used.removeFirst()
+        recentArtists.addLast(song.artist.lowercase())
+        while (recentArtists.size > 3) recentArtists.removeFirst()
+    }
+
+    /** Remixes, covers, sped-up versions...: only for somebody who asked for them, or loves one. */
+    @Volatile private var versions = false
+    private fun wantsVersions(opinions: List<Opinion>) = opinions.any { it.liked > 0.3 && it.song.version } ||
+        (library.creators(mood) + library.kinds(mood) + wishes.all.filter { it.more }.map { it.topic.name }).any(Song::wantsVersion)
+
+    /** "How to train your dragon": the first song YouTube has for it, without any thinking. [avoid]: what's in the queue already. */
+    private fun byName(avoid: List<Song>): Pick? {
+        wishes.request?.let { asked ->
+            wishes.meant(asked, source.search(asked.text).take(3).firstOrNull { Song.named(it, asked.text) && (!it.version || Song.wantsVersion(asked.text)) })
+        }
+        for (w in wishes.all.filter { it.more && it.topic.isName }.sortedByDescending { it.strength }) {
+            val topic = w.topic
+            if (!topic.looked) {
+                topic.top = top(topic.name)
+                topic.looked = true
+            }
+            val song = topic.top ?: continue
+            // (just asked for: then it may have played before, but not right now)
+            if ((if (w.strength == 1.0) avoid.takeLast(2) else avoid).none { it.key == song.key }) return Pick(song, "You asked for ${topic.name}")
+        }
+        return null
+    }
+    /** The first song YouTube has for a name; null when it's somebody's name: then any song of theirs may be the right one. */
+    private fun top(name: String): Song? {
+        if (whole(name) != name || (library.creators(mood) + library.artists()).any { it.equals(name, ignoreCase = true) }) return null
+        val first = source.search(name).filter { it.seconds in 30..1200 && (!it.version || Song.wantsVersion(name)) }.let { all -> all.firstOrNull { it.pickable } ?: all.firstOrNull() } ?: return null
+        return first.takeIf { !it.artist.contains(name, ignoreCase = true) || it.title.contains(name, ignoreCase = true) }
     }
 
     /** A playlist of songs that aren't alike too much: at most two by the same artist. */
@@ -105,6 +148,7 @@ class Dj(private val library: Library, private val source: Source, private val e
         blocked += used
         val known = opinions.mapTo(HashSet()) { it.song.key }
         val never = Never(library, mood)
+        versions = wantsVersions(opinions)
         var failure: Exception? = null
         for (look in 0 until count) {
             if (look >= count / 3 && choices(pool, blocked, known, never).size >= count * 2) break
@@ -178,11 +222,13 @@ class Dj(private val library: Library, private val source: Source, private val e
         val topic = wish.topic
         val found = when {
             topic.song != null -> source.similar(topic.song)
+            // (what they named has played: now what goes well with it)
+            topic.top != null -> source.similar(topic.top!!)
             topic.genre != null -> source.genre(topic.genre).map { if (topic.isGenre) it.copy(genre = topic.genre.name) else it }
             else -> source.byCreator(whole(topic.name))
         }
         // (they asked for it, so it may also be one they know)
-        for (s in found.filter { it.pickable }.shuffled(random).take(20)) {
+        for (s in found.filter { it.pickable && (versions || !it.version) }.shuffled(random).take(20)) {
             val old = pool.remove(s.key)
             pool[s.key] = Found(old?.song ?: s, old?.why ?: "You wished: ${wish.words}", false, old?.topics.orEmpty() + topic.name, old?.from)
         }
@@ -255,7 +301,7 @@ class Dj(private val library: Library, private val source: Source, private val e
     }
 
     private fun add(songs: List<Song>, why: String, fresh: Boolean = true, pool: MutableMap<String, Found> = this.pool, from: Song? = null) {
-        for (s in songs.filter { it.pickable }.shuffled(random).take(15)) if (s.key !in pool) pool[s.key] = Found(s, why, fresh, from = from)
+        for (s in songs.filter { it.pickable && (versions || !fresh || !it.version) }.shuffled(random).take(15)) if (s.key !in pool) pool[s.key] = Found(s, why, fresh, from = from)
     }
 
     private fun choose(taste: Taste, fitting: List<Song>, choices: List<Found>, moment: Moment, never: Never): Found? {

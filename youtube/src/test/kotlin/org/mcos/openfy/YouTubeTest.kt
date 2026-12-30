@@ -40,6 +40,13 @@ class YouTubeTest {
         assertTrue(songs.count { it.pickable } >= 10)
     }
 
+    /** What the DJ plays for "how to train your dragon": music from it, and not its trailer. */
+    @Test fun `a film by its name`() {
+        val songs = youtube.search("how to train your dragon")
+        println("film: " + songs.take(5).map { "${it.artist}: ${it.title}" })
+        assertTrue(songs.first { it.pickable && !it.version }.let { "$it" }, songs.take(5).any { "Powell" in it.artist })
+    }
+
     @Test fun sound() {
         val song = youtube.search("daft punk one more time").first()
         val address = try {
