@@ -4,6 +4,7 @@ package org.mcos.openfy
 import java.util.Random
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** A song the DJ chose, and why, in words for the person. */
 data class Pick(val song: Song, val why: String)
@@ -56,6 +57,7 @@ class Dj(private val library: Library, private val source: Source, private val e
         val blocked = avoid.mapTo(HashSet()) { it.key }
         blocked += used
         library.songs(of?.songs.orEmpty()).mapTo(blocked) { it.key }
+        val never = Never(library, mood, fitting)
         val opinions = library.opinions(mood)
         for (o in opinions) if (o.liked < -0.2) blocked += o.song.key
         val known = opinions.mapTo(HashSet()) { it.song.key }
@@ -69,10 +71,16 @@ class Dj(private val library: Library, private val source: Source, private val e
             val wish = wishes.all.filter { it.more }.shuffled(random).firstOrNull { random.nextDouble() < it.strength }
             if (wish != null) try { searchFor(wish, pool) } catch (e: Exception) { failure = e }
             // (a look around for almost every song: what's left over is what wasn't good enough before)
-            while ((tries == 0 && turn % 2 == 0 || choices(pool, blocked, known).size < ENOUGH) && tries++ < 6) {
-                try { if (fitting.isEmpty()) search(taste, opinions) else searchNear(fitting) } catch (e: Exception) { failure = e }
+            var found: Found? = null
+            // (once more when everything it listened to turned out to be what they never want to hear)
+            for (attempt in 0 until if (never.topics.isEmpty()) 1 else 4) {
+                while ((tries == 0 && turn % 2 == 0 || choices(pool, blocked, known, never).size < ENOUGH) && tries++ < 6 + attempt) {
+                    try { if (fitting.isEmpty()) search(taste, opinions, never) else searchNear(fitting) } catch (e: Exception) { failure = e }
+                }
+                found = choose(taste, fitting, choices(pool, blocked, known, never), Moment(avoid.lastOrNull(), flows = fitting.isEmpty(), never), never)
+                if (found != null) break
             }
-            val found = choose(taste, fitting, choices(pool, blocked, known), Moment(avoid.lastOrNull(), flows = fitting.isEmpty())) ?: break
+            if (found == null) break
             val key = found.song.key
             pool.remove(key)
             blocked += key
@@ -94,10 +102,11 @@ class Dj(private val library: Library, private val source: Source, private val e
         val blocked = opinions.filter { it.liked < -0.2 }.mapTo(HashSet()) { it.song.key }
         blocked += used
         val known = opinions.mapTo(HashSet()) { it.song.key }
+        val never = Never(library, mood)
         var failure: Exception? = null
         for (look in 0 until count) {
-            if (look >= count / 3 && choices(pool, blocked, known).size >= count * 2) break
-            try { search(taste, opinions) } catch (e: Exception) { failure = e }
+            if (look >= count / 3 && choices(pool, blocked, known, never).size >= count * 2) break
+            try { search(taste, opinions, never) } catch (e: Exception) { failure = e }
             if (look >= 4 && pool.isEmpty()) break
         }
         fun List<Found>.varied(score: (Song) -> Double, most: Int): List<Found> {
@@ -106,11 +115,12 @@ class Dj(private val library: Library, private val source: Source, private val e
                 .partition { artists.merge(it.song.artist.lowercase(), 1, Int::plus)!! <= 2 }
             return (first + rest).take(most)
         }
-        val best = choices(pool, blocked, known).varied(taste.imagine(random), count * 3 / 2)
+        val best = choices(pool, blocked, known, never).varied(taste.imagine(random), count * 3 / 2)
         listen(best.map { it.song }, patience)
         val guess = library.taste(mood = mood)::guess
         // (on a slow phone, the songs it had no time for fill up the end of the list, by their genre)
-        val out = best.filter { it.song.id !in deaf }.ifEmpty { best }
+        val right = best.filter { !never.blocks(it.song) }
+        val out = right.filter { it.song.id !in deaf }.ifEmpty { right }
             .varied({ guess(it) - if (library.sound(it.id) == null) 100.0 else 0.0 }, count)
         if (out.isEmpty()) throw NoMusic("No music found", failure)
         for (f in out) { pool.remove(f.song.key); used.addLast(f.song.key) }
@@ -118,12 +128,12 @@ class Dj(private val library: Library, private val source: Source, private val e
         return out.map { it.song }.shuffled(random)
     }
 
-    private fun choices(pool: Map<String, Found>, blocked: Set<String>, known: Set<String>): List<Found> =
+    private fun choices(pool: Map<String, Found>, blocked: Set<String>, known: Set<String>, never: Never): List<Found> =
         // (songs they know come back only when the DJ brings them back on purpose)
-        pool.values.filter { it.song.key !in blocked && (it.song.key !in known || !it.fresh) }
+        pool.values.filter { it.song.key !in blocked && (it.song.key !in known || !it.fresh) && !never.blocks(it.song) }
 
     /** Puts more songs into the pool, from one randomly chosen direction. */
-    private fun search(taste: Taste, opinions: List<Opinion>) {
+    private fun search(taste: Taste, opinions: List<Opinion>, never: Never) {
         // (a song played to the end is neutral, so it's never a reason to look for more like it)
         val liked = opinions.filter { it.liked > 0.3 }
         val creators = library.creators(mood)
@@ -144,7 +154,7 @@ class Dj(private val library: Library, private val source: Source, private val e
             else -> {
                 // the genre one believable version of their taste likes best
                 val imagined = taste.imagine(random)
-                val genre = Genres.ALL.maxBy { imagined(Song("", "", "", 0, "", it.name)) + random.nextDouble() * 0.05 }
+                val genre = Genres.ALL.filter { !never.blocks(it) }.ifEmpty { Genres.ALL }.maxBy { imagined(Song("", "", "", 0, "", it.name)) + random.nextDouble() * 0.05 }
                 val sure = taste.songs >= 5 && taste.guess(Song("", "", "", 0, "", genre.name)) > 0.15
                 add(source.genre(genre).map { it.copy(genre = genre.name) }, if (sure) "You like ${genre.label}" else "Something new: ${genre.label}")
             }
@@ -194,13 +204,8 @@ class Dj(private val library: Library, private val source: Source, private val e
         }
         val told = if (topic.isGenre && song.genre == topic.genre.name || topic.name in f.topics) 0.6 else 0.0
         if (sound == null || topic.sounds.isEmpty()) return told
-        val heard = topic.sounds.maxOf { i ->
-            if (topic.isGenre) (sound[i] - 0.4) / 0.3
-            // (feelings are heard faintly in every song: what counts is whether it's more than in others)
-            else if (all.size < 10) sound[i].toDouble()
-            else (all.count { it[i] < sound[i] }.toDouble() / all.size - 0.5) * 2
-        }.coerceIn(0.0, 1.0)
-        return if (topic.inverted) (told + 1 - topic.sounds.maxOf { sound[it].toDouble() }) / 1.6 else if (topic.isGenre) maxOf(told, heard) else minOf(1.0, told / 2 + heard * 0.75)
+        val heard = topic.heard(sound, all)
+        return if (topic.isGenre) maxOf(told, heard) else minOf(1.0, told / 2 + heard * 0.75)
     }
 
     private fun wished(f: Found): String? {
@@ -211,7 +216,7 @@ class Dj(private val library: Library, private val source: Source, private val e
 
     /** What matters only for the very next song: the wishes, and what played before. [last]: what plays now.
      * [flows]: the way from song to song counts (in a playlist, what fits the playlist does). */
-    private inner class Moment(last: Song?, private val flows: Boolean) {
+    private inner class Moment(last: Song?, private val flows: Boolean, private val never: Never) {
         /** Feelings can only be heard, so it takes listening to more songs. */
         val listen get() = if (now.any { it.topic.sounds.isNotEmpty() && !it.topic.isGenre && it.strength > 0.3 }) LISTEN + 4 else LISTEN
         private val now = wishes.all
@@ -235,6 +240,8 @@ class Dj(private val library: Library, private val source: Source, private val e
             val sound = library.sound(f.song.id)
             var wish = 0.0
             for (w in now) wish += (if (w.more) WISH else -WISH * 1.3) * w.strength * fits(w.topic, f, sound, all)
+            // (what was only a little of what they never want to hear)
+            for (t in never.topics) wish -= WISH * 1.3 * fits(t, f, sound, all)
             if (sound == null || !flows) return wish
             // a smooth way on from the last song, away from what was just skipped, and something else after a while of the same
             var flow = 0.0
@@ -249,7 +256,7 @@ class Dj(private val library: Library, private val source: Source, private val e
         for (s in songs.filter { it.pickable }.shuffled(random).take(15)) if (s.key !in pool) pool[s.key] = Found(s, why, fresh, from = from)
     }
 
-    private fun choose(taste: Taste, fitting: List<Song>, choices: List<Found>, moment: Moment): Found? {
+    private fun choose(taste: Taste, fitting: List<Song>, choices: List<Found>, moment: Moment, never: Never): Found? {
         if (choices.isEmpty()) return null
         // (in a playlist, a daring choice would be a wrong one)
         val daring = if (fitting.isEmpty()) 1.0 else 0.4
@@ -262,8 +269,9 @@ class Dj(private val library: Library, private val source: Source, private val e
         listen(best.map { it.song }, patience / 3)
         val heard = if (ear.ahead) best.filter { library.sound(it.song.id) != null } else best
         if (heard.isEmpty()) return best.first()
+        val right = heard.filter { !never.blocks(it.song) }.ifEmpty { return null }
         val wiser = library.taste(fitting, mood).imagine(random, daring)
-        return heard.maxBy { score(wiser, it) }
+        return right.maxBy { score(wiser, it) }
     }
 
     /** Listens to the songs that weren't heard yet, several at once, for at most [time] milliseconds. */
@@ -287,7 +295,7 @@ class Dj(private val library: Library, private val source: Source, private val e
         if (sounds.isNotEmpty()) library.heard(sounds)
     }
 
-    private companion object {
+    internal companion object {
         val ears = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 4)) { Thread(it, "ear").apply { isDaemon = true } }
         const val ENOUGH = 12
         const val LISTEN = 6
@@ -311,6 +319,8 @@ class Quiz(private val library: Library, private val source: Source, private val
     private val tried = LinkedHashMap<String, ArrayList<Pair<String, Int>>>()  // the artists and ratings of each genre
     private val artists = HashMap<String, ArrayList<Int>>()  // the ratings of each artist
     private var turn = 0
+    private val never = Never(library, mood)
+    private val genres = Genres.ALL.filter { !never.blocks(it) }.ifEmpty { Genres.ALL }
     var rated = 0
         private set
     /** Whether the DJ knows enough for a playlist (going on makes it better). */
@@ -334,16 +344,29 @@ class Quiz(private val library: Library, private val source: Source, private val
     @Synchronized
     fun next(): Song {
         var failure: Exception? = null
-        repeat(8) {
+        val start = System.nanoTime()
+        repeat(if (never.topics.isEmpty()) 8 else 14) {
             val song = try { candidate() } catch (e: Exception) { failure = e; null }
             turn++
             if (song != null) {
                 shown += song.key
+                // (YouTube doesn't say what a song is, so it listens to it before they have to)
+                if (System.nanoTime() - start < 15e9 && !fine(song)) return@repeat
                 return song
             }
         }
         throw NoMusic("No music found", failure)
     }
+
+    private fun fine(song: Song): Boolean {
+        if (never.topics.isEmpty() || creators().any { it.equals(song.artist, ignoreCase = true) }) return true
+        if (ear.ahead && library.sound(song.id) == null && never.topics.any { it.sounds.isNotEmpty() }) {
+            // (on a slow phone it's heard while it plays)
+            try { Dj.ears.submit(Callable { hear(song) }).get(8, TimeUnit.SECONDS) } catch (e: Exception) { }
+        }
+        return !never.blocks(song)
+    }
+    private fun creators() = library.creators(mood)
 
     private fun candidate(): Song? {
         // every third song is by a creator they named
@@ -352,11 +375,11 @@ class Quiz(private val library: Library, private val source: Source, private val
         // and until each had a song, the others are of the kinds they named (later one now and then)
         if (turn >= 15 && kinds.isEmpty() && turn % 9 == 4) library.kinds(mood).filter { !sure(tried[it].orEmpty()) }.takeIf { it.isNotEmpty() }?.let { kinds += Genres.of(it.random(random)) }
         if (kinds.isNotEmpty()) return kinds.use(::of)
-        val new = Genres.ALL.filter { it.name !in tried }
+        val new = genres.filter { it.name !in tried }
         // the first ones go down the list
-        if (tried.size < 6) return of(new.first())
+        if (tried.size < 6 && new.isNotEmpty()) return of(new.first())
         // only low ratings so far, but too few to be sure: another one, by somebody else
-        val doubtful = tried.entries.filter { (_, all) -> all.all { it.second <= LOW } && !sure(all) }.map { it.key }
+        val doubtful = tried.entries.filter { (name, all) -> all.all { it.second <= LOW } && !sure(all) && !never.blocks(Genres.of(name)) }.map { it.key }
         val tune = liked.isNotEmpty() && tried.size >= 12
         return when {
             doubtful.isNotEmpty() && turn % 3 == 2 -> of(genre(doubtful.first()))
@@ -367,7 +390,7 @@ class Quiz(private val library: Library, private val source: Source, private val
             }
             doubtful.isNotEmpty() -> of(genre(doubtful.first()))
             liked.isNotEmpty() -> tuned()
-            else -> of(Genres.ALL.filter { g -> !sure(tried[g.name].orEmpty()) }.ifEmpty { Genres.ALL }.random(random))
+            else -> of(genres.filter { g -> !sure(tried[g.name].orEmpty()) }.ifEmpty { genres }.random(random))
         }
     }
 
@@ -392,7 +415,7 @@ class Quiz(private val library: Library, private val source: Source, private val
     }
 
     /** (one of the first ones: those are the best known; and nobody they only gave low ratings) */
-    private fun List<Song>.choose() = filter { it.pickable && it.key !in shown && artists[it.artist.lowercase()]?.all { r -> r <= LOW } != true }
+    private fun List<Song>.choose() = filter { it.pickable && !never.blocks(it) && it.key !in shown && artists[it.artist.lowercase()]?.all { r -> r <= LOW } != true }
         .take(12).shuffled(random).firstOrNull()
 
     private fun <T> List<T>.random(random: Random) = this[random.nextInt(size)]

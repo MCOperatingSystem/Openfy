@@ -18,7 +18,8 @@ data class Event(val song: String, val what: What, val value: Double, val time: 
 
 /** Every mood has a DJ of its own, which only knows what happened in it. The name says nothing to the DJ. */
 data class Mood(val id: Long, val name: String, val creators: List<String> = emptyList(), /** When it got that name, and those creators and kinds. */ val named: Long = 0, val chosen: Long = 0,
-    /** The kinds of music they said they like ([Genres.of]). */ val kinds: List<String> = emptyList())
+    /** The kinds of music they said they like ([Genres.of]). */ val kinds: List<String> = emptyList(),
+    /** What they never want to hear ([Wishes.topic]), and when they said so last. */ val never: List<String> = emptyList(), val refused: Long = 0)
 
 /** [byDj]: the songs of it that the DJ chose, not the person. [added]: when the person added theirs (0.0.2 didn't write that down). [download]: its songs are kept as MP3s. [moods]: the mood in which the person added a song, if it wasn't the first.
  * For [Library.merge], [named]: when it got its name, [placed]: what its songs are sorted by, [changed]: when a song came, went or became the person's (also of songs that aren't in it any more). */
@@ -89,8 +90,23 @@ class Library(private val file: File, private val now: () -> Long = System::curr
     }
     fun heard(song: Song, sound: FloatArray) = heard(listOf(song to sound))
     fun heard(all: List<Pair<Song, FloatArray>>) = change { for ((song, sound) in all) { keep(song); sounds[song.id] = sound } }
-    fun chooseCreators(names: List<String>, mood: Long = this.mood) = editMood(mood) { it.copy(creators = names.distinct(), chosen = stamp()) }
-    fun chooseKinds(names: List<String>, mood: Long = this.mood) = editMood(mood) { it.copy(kinds = names.distinct(), chosen = stamp()) }
+    fun chooseCreators(names: List<String>, mood: Long = this.mood) { allowed(mood, names); editMood(mood) { it.copy(creators = names.distinct(), chosen = stamp()) } }
+    fun chooseKinds(names: List<String>, mood: Long = this.mood) { allowed(mood, names); editMood(mood) { it.copy(kinds = names.distinct(), chosen = stamp()) } }
+
+    @Synchronized fun never(mood: Long = this.mood): List<String> = moodList.find { it.id == mood }?.never.orEmpty()
+    fun chooseNever(names: List<String>, mood: Long = this.mood) {
+        // (nobody likes and hates the same: what was said last counts)
+        val new = names.mapTo(LinkedHashSet()) { Wishes.topic(it).name }.toList()
+        fun gone(all: List<String>) = all.filter { k -> new.none { it.equals(Wishes.topic(k).name, ignoreCase = true) } }
+        if (new != never(mood)) editMood(mood) { m ->
+            val (creators, kinds) = gone(m.creators) to gone(m.kinds)
+            m.copy(never = new, refused = stamp(), creators = creators, kinds = kinds, chosen = if (creators == m.creators && kinds == m.kinds) m.chosen else stamp())
+        }
+    }
+    /** What they like can't be something they never want to hear. */
+    private fun allowed(mood: Long, names: List<String>) = names.mapTo(HashSet()) { Wishes.topic(it).name.lowercase() }.let { liked ->
+        never(mood).filter { it.lowercase() !in liked }.let { if (it != never(mood)) chooseNever(it, mood) }
+    }
 
     fun newMood(name: String): Mood {
         lateinit var made: Mood
@@ -245,7 +261,7 @@ class Library(private val file: File, private val now: () -> Long = System::curr
             say("list", l.id, l.name, l.named)
             for (id in l.changed.keys.sorted()) say(id, l.said(id), l.changed[id], l.placed[id])
         }
-        for (m in moodList.sortedBy { it.id }) say("mood", m.id, m.name, m.named, m.creators, m.chosen, m.kinds)
+        for (m in moodList.sortedBy { it.id }) say("mood", m.id, m.name, m.named, m.creators, m.chosen, m.kinds, m.never, m.refused)
         say("gone", gone.sorted())
         say("forgotten", forgotten.toSortedMap())
         say("sounds", shared().filter { it in sounds }.sorted())
@@ -292,10 +308,13 @@ class Library(private val file: File, private val now: () -> Long = System::curr
                 val mine = moodList[i]
                 val name = listOf(mine, m).maxWith(compareBy({ it.named }, { it.name }))
                 val creators = listOf(mine, m).maxWith(compareBy({ it.chosen }, { it.creators.joinToString("\n") }, { it.kinds.joinToString("\n") }))
-                moodList[i] = Mood(m.id, name.name, creators.creators, name.named, creators.chosen, creators.kinds)
+                val never = listOf(mine, m).maxWith(compareBy({ it.refused }, { it.never.joinToString("\n") }))
+                moodList[i] = Mood(m.id, name.name, creators.creators, name.named, creators.chosen, creators.kinds, never.never, never.refused)
                 val both = (mine.creators + m.creators).distinct()
                 val kinds = (mine.kinds + m.kinds).distinct()
                 if (first && (both.size > creators.creators.size || kinds.size > creators.kinds.size)) moodList[i] = moodList[i].copy(creators = both, kinds = kinds, chosen = stamp())
+                val nevers = (mine.never + m.never).distinct()
+                if (first && nevers.size > never.never.size) moodList[i] = moodList[i].copy(never = nevers, refused = stamp())
             }
             moodList.removeAll { it.id != 0L && it.id in gone }
             if (moodList.none { it.id == current }) { current = 0; moodGone = true }
@@ -306,7 +325,7 @@ class Library(private val file: File, private val now: () -> Long = System::curr
             }
             lists.removeAll { it.id in gone }
             latest = maxOf(latest, events.lastOrNull()?.time ?: 0, lists.maxOfOrNull { l -> maxOf(l.named, l.changed.values.maxOrNull() ?: 0) } ?: 0,
-                moodList.maxOf { maxOf(it.named, it.chosen) }, forgotten.values.maxOrNull() ?: 0)
+                moodList.maxOf { maxOf(it.named, it.chosen, it.refused) }, forgotten.values.maxOrNull() ?: 0)
         }
         return moodGone
     }
@@ -355,7 +374,7 @@ class Library(private val file: File, private val now: () -> Long = System::curr
         .put("events", JSONArray(events.map { JSONArray(listOf(it.song, it.what.name, it.value, it.time, it.mood)) }))
         .put("playlists", JSONArray(lists.map { JSONObject().put("id", it.id).put("name", it.name).put("songs", JSONArray(it.songs)).put("byDj", JSONArray(it.byDj)).put("added", JSONObject(it.added)).put("download", it.download).put("moods", JSONObject(it.moods))
             .put("named", it.named).put("placed", JSONObject(it.placed)).put("changed", JSONObject(it.changed)) }))
-        .put("moods", JSONArray(moodList.map { JSONObject().put("id", it.id).put("name", it.name).put("creators", JSONArray(it.creators)).put("named", it.named).put("chosen", it.chosen).put("kinds", JSONArray(it.kinds)) }))
+        .put("moods", JSONArray(moodList.map { JSONObject().put("id", it.id).put("name", it.name).put("creators", JSONArray(it.creators)).put("named", it.named).put("chosen", it.chosen).put("kinds", JSONArray(it.kinds)).put("never", JSONArray(it.never)).put("refused", it.refused) }))
         .put("gone", JSONArray(gone))
         .put("forgotten", JSONObject(forgotten.mapKeys { "${it.key}" }))
 
@@ -366,7 +385,8 @@ class Library(private val file: File, private val now: () -> Long = System::curr
         val what = What.entries.find { w -> w.name == it.getString(1) } ?: return@mapNotNull null
         Event(it.getString(0), what, it.getDouble(2), it.getLong(3), it.optLong(4))
     }
-    private fun moodOf(o: JSONObject) = Mood(o.getLong("id"), o.getString("name"), o.getJSONArray("creators").strings(), o.optLong("named"), o.optLong("chosen"), o.optJSONArray("kinds")?.strings().orEmpty())
+    private fun moodOf(o: JSONObject) = Mood(o.getLong("id"), o.getString("name"), o.getJSONArray("creators").strings(), o.optLong("named"), o.optLong("chosen"), o.optJSONArray("kinds")?.strings().orEmpty(),
+        o.optJSONArray("never")?.strings().orEmpty(), o.optLong("refused"))
     private fun goneOf(all: JSONObject): List<Long> = all.optJSONArray("gone")?.let { g -> (0 until g.length()).map(g::getLong) }.orEmpty()
     private fun forgottenOf(all: JSONObject) = all.numbers("forgotten").mapKeys { it.key.toLong() }
 
@@ -403,7 +423,7 @@ class Library(private val file: File, private val now: () -> Long = System::curr
             all.optJSONArray("forLists")?.strings()?.let(forLists::addAll)
             downloadLiked = all.optBoolean("downloadLiked")
             latest = maxOf(events.maxOfOrNull { it.time } ?: 0, lists.maxOfOrNull { l -> maxOf(l.named, l.changed.values.maxOrNull() ?: 0, l.added.values.maxOrNull() ?: 0) } ?: 0,
-                moodList.maxOf { maxOf(it.named, it.chosen) }, forgotten.values.maxOrNull() ?: 0)
+                moodList.maxOf { maxOf(it.named, it.chosen, it.refused) }, forgotten.values.maxOrNull() ?: 0)
             // (older ones counted 1, 2, 3…, which would be the same on every device)
             if (lists.any { it.id < OWN } || moodList.any { it.id in 1 until OWN }) {
                 val moods = (moodList.map { it.id } + events.map { it.mood } + lists.flatMap { it.moods.values } + current).filter { it in 1 until OWN }.distinct().associateWith { newId() }

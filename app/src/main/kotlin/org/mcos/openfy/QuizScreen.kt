@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,12 +47,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 
-/** First the creators and the kinds of music they like (both can be skipped), then songs to rate, then the DJ plays. */
+/** First the creators and the kinds of music they like, and what they never want to hear (all can be skipped), then songs to rate, then the DJ plays. */
 @Composable
 fun QuizScreen(leave: () -> Unit, listen: () -> Unit) {
     val app = LocalContext.current.app
     var quiz by remember { mutableStateOf<Quiz?>(null) }
     var kinds by remember { mutableStateOf(false) }
+    var never by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Heading("Find my taste", Modifier.weight(1f))
@@ -59,9 +61,15 @@ fun QuizScreen(leave: () -> Unit, listen: () -> Unit) {
         }
         val q = quiz
         when {
-            q == null && kinds -> Kinds { names ->
+            q == null && never -> key("never") {
+                Kinds("What do you never want to hear?", app.library.never().map(Genres::typed), keep = true) { names ->
+                    app.library.chooseNever(names)
+                    quiz = Quiz(app.library, app.source, app.ear)
+                }
+            }
+            q == null && kinds -> Kinds("What kinds of music do you like?", app.library.kinds()) { names ->
                 app.library.chooseKinds(names)
-                quiz = Quiz(app.library, app.source, app.ear)
+                never = true
             }
             q == null -> Creators { names ->
                 app.library.chooseCreators(names)
@@ -107,23 +115,22 @@ private fun Creators(done: (List<String>) -> Unit) {
 }
 
 @Composable
-private fun Kinds(done: (List<String>) -> Unit) {
-    val app = LocalContext.current.app
+private fun Kinds(question: String, now: List<String>, /** Skipping changes nothing. */ keep: Boolean = false, done: (List<String>) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
-    var chosen by remember { mutableStateOf(app.library.kinds()) }
+    var chosen by remember { mutableStateOf(now) }
     var words by remember { mutableStateOf("") }
     fun add() { if (words.isNotBlank()) chosen = (chosen + Genres.typed(words)).distinct(); words = "" }
-    Note("What kinds of music do you like?")
+    Note(question)
     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (name in chosen) if (Genres[name] == null) InputChip(true, { chosen = chosen - name }, { Text(name) }, trailingIcon = { Icon(Icons.Default.Close, "Remove $name") })
-        for (g in Genres.ALL.sortedBy { it.label }) FilterChip(g.name in chosen, { chosen = if (g.name in chosen) chosen - g.name else chosen + g.name }, { Text(g.label) })
+        for (g in Genres.ALL.sortedBy { it.label }) FilterChip(g.name in chosen, { chosen = if (g.name in chosen) chosen - g.name else chosen + g.name }, { Text(g.title) })
     }
     OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), singleLine = true, placeholder = { Text("Type something else") },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add(); keyboard?.hide() }))
     Row(Modifier.padding(16.dp)) {
         // (what's still in the field counts too)
         if (chosen.isNotEmpty() || words.isNotBlank()) Button({ add(); done(chosen) }) { Text("Next") }
-        TextButton({ done(emptyList()) }) { Text("Skip this question") }
+        TextButton({ done(if (keep && chosen.isNotEmpty()) now else emptyList()) }) { Text("Skip this question") }
     }
 }
 

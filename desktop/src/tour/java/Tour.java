@@ -167,8 +167,13 @@ public class Tour {
         type("Type something else", "Sea shanties");
         picture("5-kinds");
         press("Next", 10);
+        until("what they hate", 10, () -> shows("never want to hear"));
+        press("Hip hop, rap", 10);
+        picture("5-never");
+        press("Next", 10);
         for (int i = 0; i < 12; i++) {
             until("a song to rate", 60, () -> has("7"));
+            check(!shows("Hip hop song"), "It asks about rap");
             if (i == 0) { until("its sound", 30, () -> has("Pause") && position() > 300); sleep(1000); picture("5-rate"); }
             press(i == 2 ? "I can't say" : shows("Jazz") ? "10" : "3", 10);
             sleep(400);
@@ -178,10 +183,13 @@ public class Tour {
         until("the DJ's music", 120, () -> has("Pause") && position() > 10 && rows().size() == 1);
 
         // telling the DJ what to play
-        String tell = "Tell the DJ: more jazz, less rap, happy songs";
+        String tell = "Tell the DJ: more jazz, never rap, happy songs";
         type(tell, "more reggae, less jazz");
         until("the wishes", 10, () -> has("Forget more reggae") && has("Forget less jazz"));
         until("a song they wished for", 120, () -> rows().size() == 1 && rows().get(0).contains("Reggae") && shows("You wished: more reggae"));
+        check(has("Forget never hip hop"), "It forgot what they hate");
+        type(tell, "I hate country");
+        until("it stays", 10, () -> has("Forget never country") && rows().stream().noneMatch(r -> r.contains("Country")));
         type(tell, "something, please");
         until("what it can do", 10, () -> shows("Tell the DJ what you want"));
         type(tell, "no more reggae");
@@ -190,6 +198,8 @@ public class Tour {
         sleep(1000);
         picture("6-wishes");
         press("Forget less jazz", 10);
+        press("Forget never country", 10);
+        until("country may play again", 10, () -> !has("Forget never country"));
         until("one wish", 10, () -> !has("Forget less jazz") && has("Forget less reggae"));
         // each song makes them count less, until they're forgotten
         for (int i = 0; i < 2; i++) {

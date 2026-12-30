@@ -38,7 +38,10 @@ fun interface Ear {
 }
 
 /** [words]: what to search for. [sound]: the name the listening AI has for it, when it has one. [label]: what people call it. [also]: other names for it. */
-data class Genre(val name: String, val words: String, val sound: String? = name, val label: String = name, val also: List<String> = emptyList())
+data class Genre(val name: String, val words: String, val sound: String? = name, val label: String = name, val also: List<String> = emptyList()) {
+    /** For buttons: "rap" is what most people look for. */
+    val title: String get() = if (name == "Hip hop") "Hip hop, rap" else label
+}
 
 object Genres {
     /** In an order where neighbours sound very different, so that the first few of the quiz cover a lot. */
