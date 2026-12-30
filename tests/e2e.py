@@ -199,6 +199,12 @@ def main():
     if not any(t == "Next" for t, _ in screen()):  # (below, on a small screen)
         adb("shell", "input", "swipe", "200", "900", "200", "300", "400")
     tap("Next")
+    see("What do you never want to hear?")
+    tap("Hip hop, rap")
+    shot("2-never")
+    if not any(t == "Next" for t, _ in screen()):
+        adb("shell", "input", "swipe", "200", "900", "200", "300", "400")
+    tap("Next")
     asked = []
     for n in range(8):
         see("How much do you like it?")
@@ -211,7 +217,7 @@ def main():
         tap("9" if asked[-1] in ("Techno", "Blues") else "3")
         until("the rating is kept", lambda n=n: len(happened("RATED")) == n + 1)
     print("asked:", asked, flush=True)
-    assert len(set(asked)) >= 7 and {"Blues", "Soundtrack", "Video games"} <= set(asked), asked
+    assert "Hip hop" not in asked and len(set(asked)) >= 7 and {"Blues", "Soundtrack", "Video games"} <= set(asked), asked
     tap("Start the DJ now")
     see("Rate this song", timeout=240)
     until("the DJ plays", playing)
@@ -242,6 +248,7 @@ def main():
     write("Tell the DJ", "more reggae")
     adb("shell", "input", "keyevent", "66")
     see("Forget more reggae")
+    see("Forget never hip hop")
     shot("5-dj")
     adb("shell", "input", "swipe", "500", "1800", "500", "600", "400")
     see("Up next")

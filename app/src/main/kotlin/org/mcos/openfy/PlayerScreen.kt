@@ -134,14 +134,17 @@ fun TellTheDj(modifier: Modifier = Modifier) {
         // (somewhere else than the field, or the keyboard comes back after every menu)
         elsewhere.requestFocus()
         keyboard?.hide()
-        if (app.music.wish(words)) words = "" else app.say("Tell the DJ what you want more or less of, like: more jazz")
+        if (app.music.wish(words)) words = "" else app.say("Tell the DJ what you want more or less of, like: more jazz, never rap")
     }
     Column(modifier.fillMaxWidth().focusRequester(elsewhere).focusable()) {
-        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Tell the DJ") }, placeholder = { Text("more jazz, less rap, happy songs") },
+        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Tell the DJ") }, placeholder = { Text("more jazz, never rap, happy songs") },
             trailingIcon = { if (words.isNotBlank()) IconButton({ tell() }) { Icon(Icons.AutoMirrored.Filled.Send, "Tell the DJ now") } },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { tell() }))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (w in app.music.wishes) InputChip(true, { app.music.forget(w) }, { Text(w.words, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.alpha(0.45f + 0.55f * w.strength.toFloat()),
+            // (read again when one of them changes)
+            app.changes
+            app.music.wishes
+            for (w in app.wishes.shown()) InputChip(true, { app.music.forget(w) }, { Text(w.words, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.alpha(0.45f + 0.55f * w.strength.toFloat()),
                 trailingIcon = { Icon(Icons.Default.Close, "Forget ${w.words}") })
         }
     }
