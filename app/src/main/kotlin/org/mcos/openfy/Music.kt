@@ -48,6 +48,7 @@ class Music(private val app: App) : Player.Listener {
     var quiz by mutableStateOf(false); private set
     /** Why the DJ chose a song, by its id. */
     var whys by mutableStateOf(mapOf<String, String>()); private set
+    var wishes by mutableStateOf(listOf<Wish>()); private set
     val song: Song? get() = queue.getOrNull(index)
 
     private val writing = Dispatchers.IO.limitedParallelism(1)
@@ -109,8 +110,7 @@ class Music(private val app: App) : Player.Listener {
     }
 
     private fun begin(quiz: Boolean) {
-        filling?.cancel()
-        filling = null
+        stopChoosing()
         list = null
         before = null
         whys = emptyMap()
@@ -135,6 +135,7 @@ class Music(private val app: App) : Player.Listener {
         else if (!waiting) {
             // noticed right away, so that the DJ knows it while choosing; [goOn] moves on
             waiting = true
+            app.dj.hurry = true
             passed(now, player.currentPosition)
         }
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
@@ -170,18 +171,21 @@ class Music(private val app: App) : Player.Listener {
     }
 
     // -- the DJ
-    /** Keeps [AHEAD] songs waiting. [because]: the person is waiting for the next one. */
+    /** Keeps the next song waiting, and only that one: what comes after it is decided when it plays. [because]: the person is waiting for it. */
     private fun fill(because: Boolean = false) {
         if (quiz || filling?.isActive == true) return
         filling = app.scope.launch {
             try {
-                while (player.mediaItemCount - player.currentMediaItemIndex - (if (player.mediaItemCount == 0) 0 else 1) < AHEAD) {
+                while (asked || player.mediaItemCount - player.currentMediaItemIndex - (if (player.mediaItemCount == 0) 0 else 1) < AHEAD) {
                     val have = queue
                     val of = list?.let(app.library::playlist)
+                    val now = asked
+                    app.dj.hurry = waiting || choosing || because
                     val pick = withContext(thinking) { app.dj.pick(1, have, of) }.single()
                     whys = whys + (pick.song.id to pick.why)
                     val wasEmpty = player.mediaItemCount == 0
-                    player.addMediaItem(item(pick.song))
+                    if (now) player.addMediaItem(minOf(player.currentMediaItemIndex + 1, player.mediaItemCount), item(pick.song)) else player.addMediaItem(item(pick.song))
+                    asked = false
                     if (of != null) app.scope.launch(writing) { app.library.add(of.id, pick.song, byDj = true) }
                     choosing = false
                     if (wasEmpty) { player.prepare(); player.play() }
@@ -197,6 +201,7 @@ class Music(private val app: App) : Player.Listener {
                 if (choosing || waiting || because || player.playbackState == Player.STATE_ENDED) app.say(app.explain(e))
                 choosing = false
                 waiting = false
+                asked = false
             }
         }
     }
@@ -213,16 +218,51 @@ class Music(private val app: App) : Player.Listener {
     fun moodChanged() {
         if (quiz || song == null) return
         before = song?.id
-        filling?.cancel()
-        filling = null
-        val gone = (player.currentMediaItemIndex + 1 until player.mediaItemCount).filter { player.getMediaItemAt(it).mediaId in whys }
-            .reversed().map { i -> player.getMediaItemAt(i).mediaId.also { player.removeMediaItem(i) } }
-        list?.let { of -> app.scope.launch(writing) { app.library.takeBack(of, gone) } }
-        read()
+        dropNext()
         fill()
     }
 
+    /** What the person tells the DJ in their own words: "more jazz", "less walker", "happy songs". */
+    fun wish(text: String): Boolean {
+        val new = app.wishes.say(text, song.takeIf { !quiz })
+        if (new.isEmpty()) return false
+        wishes = app.wishes.all
+        if (song == null || quiz) { if (!choosing) startDj() else { stopChoosing(); fill() } }
+        else {
+            dropNext()
+            // (their own songs wait: what they wished for comes before them)
+            asked = player.hasNextMediaItem() && new.any { it.more }
+            fill()
+        }
+        return true
+    }
+    fun forget(wish: Wish) {
+        app.wishes.forget(wish)
+        wishes = app.wishes.all
+        if (song != null && !quiz) { dropNext(); fill() }
+    }
+    private var asked = false  // choose a song now, although others are waiting
+
+    private fun stopChoosing() {
+        if (filling?.isActive == true) app.dj.giveUp()
+        filling?.cancel()
+        filling = null
+        asked = false
+    }
+    /** Takes what the DJ chose, and hasn't played yet, out of the queue. */
+    private fun dropped(): List<String> = (player.currentMediaItemIndex + 1 until player.mediaItemCount).filter { player.getMediaItemAt(it).mediaId in whys }
+        .reversed().map { i -> player.getMediaItemAt(i).mediaId.also { player.removeMediaItem(i) } }
+    /** The DJ thinks again about what comes next. */
+    private fun dropNext() {
+        stopChoosing()
+        val gone = dropped()
+        list?.let { of -> app.scope.launch(writing) { app.library.takeBack(of, gone) } }
+        read()
+    }
+
     private fun learn(song: Song, what: What, value: Double) {
+        app.wishes.played()
+        wishes = app.wishes.all
         val of = list
         val byDj = song.id in whys
         // (a song that began in another mood says nothing about this one)
@@ -236,11 +276,11 @@ class Music(private val app: App) : Player.Listener {
                 if (what == What.SKIPPED && of != null && byDj) app.library.takeBack(of, listOf(song.id))
             }
             if (what == What.SKIPPED && !quiz) {
-                // the DJ thinks again about what comes after the next song
-                filling?.cancel()
-                filling = null
-                val gone = (player.currentMediaItemIndex + 2 until player.mediaItemCount).filter { player.getMediaItemAt(it).mediaId in whys }
-                    .reversed().map { i -> player.getMediaItemAt(i).mediaId.also { player.removeMediaItem(i) } }
+                // what was already chosen was chosen without knowing this
+                val still = asked
+                stopChoosing()
+                asked = still
+                val gone = dropped()
                 if (of != null && of == list) withContext(writing) { app.library.takeBack(of, gone) }
             }
             fill()
@@ -302,5 +342,5 @@ class Music(private val app: App) : Player.Listener {
         player.prepare()
     }
 
-    private companion object { const val AHEAD = 3 }
+    private companion object { const val AHEAD = 1 }
 }

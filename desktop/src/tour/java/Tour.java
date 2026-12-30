@@ -83,7 +83,7 @@ public class Tour {
         press("8", 10);
         until("the new rating", 10, () -> has("Your rating: 8 of 10"));
         press("Up next", 10);
-        until("the DJ's three songs", 120, () -> rows().size() >= 3);
+        until("the DJ's next song, and only that one", 120, () -> rows().size() == 1);
         sleep(1500);
         picture("3-up-next");
 
@@ -114,12 +114,12 @@ public class Tour {
         until("it's a downloaded playlist", 30, () -> shows("All songs are downloaded"));
         // a playlist of one song goes on by itself: the DJ adds songs to it
         press("Play all", 10);
-        until("the DJ's songs in it", 120, () -> rows().size() >= 4 && shows("Added by the DJ"));
+        until("the DJ's songs in it", 120, () -> rows().size() >= 2 && shows("Added by the DJ"));
         String wrong = ((JLabel) texts(rowsOf().get(1)).get(0)).getText();
         press("Skip", 60);
         until("the DJ's song", 60, () -> playing().equals(wrong) && has("Pause"));
         press("Skip", 60);
-        until("the skipped song gone from it", 60, () -> !rows().contains("Play " + wrong) && rows().contains("Play Reggae song 1") && rows().size() >= 3);
+        until("the skipped song gone from it", 60, () -> !rows().contains("Play " + wrong) && rows().contains("Play Reggae song 1") && rows().size() >= 2);
         sleep(1000);
         picture("4-never-ending");
         press("Search", 10);
@@ -127,7 +127,7 @@ public class Tour {
         until("the song again", 60, () -> playing().equals("Reggae song 1") && has("Pause") && position() > 10);
         press("Downloads", 10);
         // (the playlist was left, so what the DJ added to it stays and is downloaded)
-        until("the playlist's MP3s", 90, () -> rows().contains("Play Reggae song 1") && rows().size() >= 3);
+        until("the playlist's MP3s", 90, () -> rows().contains("Play Reggae song 1") && rows().size() >= 2);
         press("Road trip", 10);
         until("all of it", 60, () -> shows("All songs are downloaded"));
         picture("4-downloaded");
@@ -174,9 +174,33 @@ public class Tour {
             sleep(400);
         }
         picture("5-rate-more");
-        press("Make my playlist now", 60);
+        press("Start the DJ now", 60);
+        until("the DJ's music", 120, () -> has("Pause") && position() > 10 && rows().size() == 1);
+
+        // telling the DJ what to play
+        String tell = "Tell the DJ: more jazz, less rap, happy songs";
+        type(tell, "more reggae, less jazz");
+        until("the wishes", 10, () -> has("Forget more reggae") && has("Forget less jazz"));
+        until("a song they wished for", 120, () -> rows().size() == 1 && rows().get(0).contains("Reggae") && shows("You wished: more reggae"));
+        type(tell, "something, please");
+        until("what it can do", 10, () -> shows("Tell the DJ what you want"));
+        type(tell, "no more reggae");
+        until("the other wish", 10, () -> has("Forget less reggae") && !has("Forget more reggae"));
+        until("another song", 120, () -> rows().size() == 1 && !rows().get(0).contains("Reggae"));
+        sleep(1000);
+        picture("6-wishes");
+        press("Forget less jazz", 10);
+        until("one wish", 10, () -> !has("Forget less jazz") && has("Forget less reggae"));
+        // each song makes them count less, until they're forgotten
+        for (int i = 0; i < 2; i++) {
+            String was2 = playing();
+            press("Skip", 90);
+            until("the next song", 90, () -> !playing().equals(was2) && has("Pause") && position() > 10);
+        }
+        press("Home", 10);
+        until("the wish at home too", 10, () -> has("Forget less reggae"));
+        press("Make a playlist of 25 songs", 30);
         until("the playlist", 200, () -> has("Play all") && rows().size() >= 20 && has("Made for you"));
-        until("the playlist's music", 60, () -> has("Pause") && position() > 10);
         sleep(1500);
         picture("6-made-for-you");
         // the wheel goes down to the last song, and it stays there whatever happens meanwhile
@@ -352,7 +376,7 @@ public class Tour {
     }
     static void type(String field, String words) throws Exception {
         until("[" + field + "]", 10, () -> has(field));
-        ui(() -> { JTextField f = (JTextField) find(field); f.setText(words); if (field.startsWith("Songs")) f.postActionEvent(); return null; });
+        ui(() -> { JTextField f = (JTextField) find(field); f.setText(words); if (field.startsWith("Songs") || field.startsWith("Tell")) f.postActionEvent(); return null; });
     }
     static void check(boolean right, String otherwise) throws Exception { if (!right) throw new Exception(otherwise); }
     static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException e) { } }

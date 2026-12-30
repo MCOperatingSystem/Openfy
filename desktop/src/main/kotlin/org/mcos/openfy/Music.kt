@@ -134,8 +134,7 @@ class Music(private val app: App) {
     }
 
     private fun begin(quiz: Boolean) {
-        filling?.cancel()
-        filling = null
+        stopChoosing()
         list = null
         before = null
         whys.clear()
@@ -178,6 +177,7 @@ class Music(private val app: App) {
         else if (!waiting) {
             // noticed right away, so that the DJ knows it while choosing; [goOn] moves on
             waiting = true
+            app.dj.hurry = true
             passed(now, position)
             app.changed()
         }
@@ -234,18 +234,21 @@ class Music(private val app: App) {
     }
 
     // -- the DJ
-    /** Keeps [AHEAD] songs waiting. [because]: the person is waiting for the next one. */
+    /** Keeps the next song waiting, and only that one: what comes after it is decided when it plays. [because]: the person is waiting for it. */
     private fun fill(because: Boolean = false) {
         if (quiz || filling?.isActive == true) return
         filling = app.scope.launch {
             try {
-                while (songs.size - index - (if (songs.isEmpty()) 0 else 1) < AHEAD) {
+                while (asked || songs.size - index - (if (songs.isEmpty()) 0 else 1) < AHEAD) {
                     val have = songs.toList()
                     val of = list?.let(app.library::playlist)
+                    val now = asked
+                    app.dj.hurry = waiting || choosing || because
                     val pick = withContext(thinking) { app.dj.pick(1, have, of) }.single()
                     whys[pick.song.id] = pick.why
                     val wasEmpty = songs.isEmpty()
-                    songs += pick.song
+                    songs.add(if (now) minOf(index + 1, songs.size) else songs.size, pick.song)
+                    asked = false
                     if (of != null) app.scope.launch(writing) { app.library.add(of.id, pick.song, byDj = true) }
                     choosing = false
                     if (wasEmpty) start(0)
@@ -263,6 +266,7 @@ class Music(private val app: App) {
                 if (choosing || waiting || because || state == State.ENDED) app.say(app.explain(e))
                 choosing = false
                 waiting = false
+                asked = false
                 app.changed()
             }
         }
@@ -280,15 +284,49 @@ class Music(private val app: App) {
     fun moodChanged() {
         if (quiz || song == null) return
         before = song?.id
-        filling?.cancel()
-        filling = null
-        val gone = (index + 1 until songs.size).filter { songs[it].id in whys }.reversed().map { songs.removeAt(it).id }
-        list?.let { of -> app.scope.launch(writing) { app.library.takeBack(of, gone) } }
-        app.changed()
+        dropNext()
         fill()
     }
 
+    /** What the person tells the DJ in their own words: "more jazz", "less walker", "happy songs". */
+    fun wish(text: String): Boolean {
+        val new = app.wishes.say(text, song.takeIf { !quiz })
+        if (new.isEmpty()) return false
+        if (song == null || quiz) { if (!choosing) startDj() else { stopChoosing(); fill() } }
+        else {
+            dropNext()
+            // (their own songs wait: what they wished for comes before them)
+            asked = hasNext && new.any { it.more }
+            fill()
+        }
+        app.changed()
+        return true
+    }
+    fun forget(wish: Wish) {
+        app.wishes.forget(wish)
+        if (song != null && !quiz) { dropNext(); fill() }
+        app.changed()
+    }
+    private var asked = false  // choose a song now, although others are waiting
+
+    private fun stopChoosing() {
+        if (filling?.isActive == true) app.dj.giveUp()
+        filling?.cancel()
+        filling = null
+        asked = false
+    }
+    /** Takes what the DJ chose, and hasn't played yet, out of the queue. */
+    private fun dropped(): List<String> = (index + 1 until songs.size).filter { songs[it].id in whys }.reversed().map { songs.removeAt(it).id }
+    /** The DJ thinks again about what comes next. */
+    private fun dropNext() {
+        stopChoosing()
+        val gone = dropped()
+        list?.let { of -> app.scope.launch(writing) { app.library.takeBack(of, gone) } }
+        app.changed()
+    }
+
     private fun learn(song: Song, what: What, value: Double) {
+        app.wishes.played()
         val of = list
         val byDj = song.id in whys
         // (a song that began in another mood says nothing about this one)
@@ -302,10 +340,11 @@ class Music(private val app: App) {
                 if (what == What.SKIPPED && of != null && byDj) app.library.takeBack(of, listOf(song.id))
             }
             if (what == What.SKIPPED && !quiz) {
-                // the DJ thinks again about what comes after the next song
-                filling?.cancel()
-                filling = null
-                val gone = (index + 2 until songs.size).filter { songs[it].id in whys }.reversed().map { songs.removeAt(it).id }
+                // what was already chosen was chosen without knowing this
+                val still = asked
+                stopChoosing()
+                asked = still
+                val gone = dropped()
                 if (of != null && of == list) withContext(writing) { app.library.takeBack(of, gone) }
             }
             fill()
@@ -354,5 +393,5 @@ class Music(private val app: App) {
         fill()
     }
 
-    private companion object { const val AHEAD = 3 }
+    private companion object { const val AHEAD = 1 }
 }

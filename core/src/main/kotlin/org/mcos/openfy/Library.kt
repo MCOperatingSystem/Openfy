@@ -58,6 +58,13 @@ class Library(private val file: File, private val now: () -> Long = System::curr
     @Synchronized fun playlists(): List<Playlist> = lists.toList()
     @Synchronized fun playlist(id: Long): Playlist? = lists.find { it.id == id }
     @Synchronized fun events(): List<Event> = events.toList()
+    /** Everybody whose songs it knows. */
+    @Synchronized fun artists(): Set<String> = songs.values.mapTo(LinkedHashSet()) { it.artist }
+    @Synchronized fun sounds(): List<FloatArray> = sounds.values.toList()
+    /** What played last, newest first, and whether it was skipped. */
+    @Synchronized fun played(count: Int, mood: Long = this.mood): List<Pair<Song, Boolean>> =
+        events.asReversed().asSequence().filter { it.mood == mood && (it.what == What.FINISHED || it.what == What.SKIPPED) }.distinctBy { it.song }
+            .mapNotNull { e -> songs[e.song]?.let { it to (e.what == What.SKIPPED) } }.take(count).toList()
     @Synchronized fun sound(id: String): FloatArray? = sounds[id]
     @Synchronized fun creators(mood: Long = this.mood): List<String> = moodList.find { it.id == mood }?.creators.orEmpty()
     @Synchronized fun kinds(mood: Long = this.mood): List<String> = moodList.find { it.id == mood }?.kinds.orEmpty()
