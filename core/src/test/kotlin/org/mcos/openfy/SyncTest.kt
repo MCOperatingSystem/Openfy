@@ -126,7 +126,8 @@ class SyncTest {
         thread(isDaemon = true) {
             // (the first calls only look whether somebody is there)
             val (to, hello) = generateSequence { Wire(middle.accept()) }.firstNotNullOf { w -> runCatching { w to w.receive() }.getOrNull() }
-            val on = Wire(Socket("127.0.0.1", port))
+            // (the phone may need a moment to open its door)
+            val on = until("the phone's door") { runCatching { Wire(Socket("127.0.0.1", port)) }.getOrNull() }
             val (pair, nonce) = Secrets.pair() to Secrets.nonce()
             on.send(JSONObject(hello.toString()).put("promise", Secrets.hash(pair.public.encoded, nonce).text()))
             val them = on.receive()
