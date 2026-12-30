@@ -183,6 +183,7 @@ class Music(private val app: App) : Player.Listener {
                     app.dj.hurry = waiting || choosing || because
                     val pick = withContext(thinking) { app.dj.pick(1, have, of) }.single()
                     whys = whys + (pick.song.id to pick.why)
+                    wishes = app.wishes.all  // (what was typed may have turned out to be the name of a song)
                     val wasEmpty = player.mediaItemCount == 0
                     if (now) player.addMediaItem(minOf(player.currentMediaItemIndex + 1, player.mediaItemCount), item(pick.song)) else player.addMediaItem(item(pick.song))
                     asked = false

@@ -149,7 +149,7 @@ class YouTube(private val aac: Boolean = false) : Source {
         /** The artist and the title. Videos are often called "Artist - Title (Official Video)", by anybody. */
         fun names(by: String, called: String): Pair<String, String> {
             val uploader = by.removeSuffix(" - Topic").removeSuffix("VEVO").trim()
-            val title = called.replace(EXTRA, "").trim().ifEmpty { called }
+            val title = called.replace(EXTRA) { if (Song.isVersion(it.value)) it.value else "" }.trim().ifEmpty { called }
             val parts = title.split(" - ", " \u2013 ", limit = 2).map { it.trim().trim('"') }
             if (parts.size < 2 || parts.any { it.isEmpty() } || VERSION.matches(parts[1])) return uploader to title
             fun simple(s: String) = s.lowercase().filter(Char::isLetterOrDigit)

@@ -17,6 +17,14 @@ class Topic internal constructor(
     internal val isGenre: Boolean = false,
     internal val song: Song? = null,
 ) {
+    /** For the name of a song, a film, a game...: the first song YouTube has for it. */
+    @Volatile internal var top: Song? = null
+    /** Whether YouTube was asked for [top]. */
+    @Volatile internal var looked = false
+    /** They asked for this one thing, and not for more of it: it's over when it has played. */
+    @Volatile internal var once = false
+    internal val isName get() = genre == null && song == null
+
     /** How much a song sounds like it, 0 to 1. [all]: how other songs sound. */
     internal fun heard(sound: FloatArray, all: List<FloatArray>): Double {
         if (sounds.isEmpty()) return 0.0
@@ -58,6 +66,7 @@ internal class Never(private val library: Library, mood: Long, except: List<Song
 class Wish internal constructor(val topic: Topic, val more: Boolean, val strength: Double, /** "Never rap": it doesn't fade, and the library remembers it. */ val always: Boolean = false) {
     val words: String get() = when {
         always && topic.song == null -> "never ${topic.name}"
+        topic.top != null && topic.once && more -> topic.name
         topic.song != null -> if (more) "more like ${topic.name}" else "less like ${topic.name}"
         topic.genre != null && !topic.isGenre && topic.name in Wishes.FEELINGS -> if (more) topic.name else "not ${topic.name}"
         else -> if (more) "more ${topic.name}" else "less ${topic.name}"
@@ -66,14 +75,36 @@ class Wish internal constructor(val topic: Topic, val more: Boolean, val strengt
     private companion object { const val FADE = 0.8 }
 }
 
+/** The words as they were typed: they may be the name of a song ("Never gonna give you up"). [all], [never]: how it was before. */
+internal class Request(val text: String, val all: List<Wish>, val never: List<String>)
+
 /** What the person told the DJ lately. Safe to use from several threads. */
 class Wishes(private val library: Library) {
     @Volatile var all: List<Wish> = emptyList()
         private set
 
+    /** What was typed last, until it's known whether it's the name of a song. */
+    @Volatile internal var request: Request? = null
+        private set
+
+    /** What was typed is the name of [song], or of no song (null). */
+    @Synchronized internal fun meant(asked: Request, song: Song?) {
+        if (request !== asked) return  // (something else was said since)
+        request = null
+        if (song == null) return
+        if (library.never() != asked.never) library.chooseNever(asked.never)
+        all = asked.all.filter { it.topic.name != song.title } + Wish(Topic(song.title).also { it.top = song; it.looked = true; it.once = !MORE_OF.containsMatchIn(asked.text) }, true, 1.0)
+    }
+
+    /** The first song for a name was found. */
+    @Synchronized internal fun found(topic: Topic, song: Song?) { topic.top = song; topic.looked = true; all = all.toList() }
+
     /** Understands what somebody typed; empty when there was nothing in it. [now]: what "this" is. */
     @Synchronized fun say(text: String, now: Song? = null): List<Wish> {
         val new = read(text, now).map { (topic, more, always) -> Wish(topic, more, 1.0, always) }.reversed().distinctBy { it.topic.name.lowercase() }.reversed()
+        if (new.isEmpty()) return new
+        if (!MORE_OF.containsMatchIn(text)) for (w in new) if (w.topic.isName) w.topic.once = true
+        request = if (new.any { it.topic.isName }) Request(text.replace(ASKING, "").replace(PLEASE, "").trim(), all, library.never()) else null
         fun same(a: String, b: String) = a.equals(b, ignoreCase = true)
         // ("more rap" takes "never rap" back)
         val never = library.never().filter { old -> new.none { it.more && same(it.topic.name, old) } } + new.filter { it.always && it.topic.song == null }.map { it.topic.name }
@@ -87,7 +118,7 @@ class Wishes(private val library: Library) {
     fun shown(): List<Wish> = library.never().map { Wish(topic(it), false, 1.0, true) } + all
     @Synchronized fun forget(wish: Wish) { if (wish.always) library.chooseNever(library.never() - wish.topic.name) else all = all.filter { it.topic.name != wish.topic.name } }
     /** A song is over: every wish counts less. */
-    @Synchronized fun played() { all = all.map { it.faded() }.filter { it.strength > GONE } }
+    @Synchronized fun played() { request = null; all = all.map { it.faded() }.filter { it.strength > GONE } }
 
     // -- understanding
     private fun read(text: String, now: Song?): List<Triple<Topic, Boolean, Boolean>> {
@@ -144,6 +175,9 @@ class Wishes(private val library: Library) {
 
     companion object {
         private const val GONE = 0.1
+        private val MORE_OF = Regex("\\b(more|only)\\b", RegexOption.IGNORE_CASE)
+        private val ASKING = Regex("^\\s*((please|can you|could you|now|i want to hear|i want|play|put on|the song)\\s+)+", RegexOption.IGNORE_CASE)
+        private val PLEASE = Regex("(\\s+(please|now|next)|[\\s.!?,])+$", RegexOption.IGNORE_CASE)
         /** What a name is about. */
         internal fun topic(name: String): Topic = KNOWN[name.trim().lowercase()] ?: Topic(name.trim())
 

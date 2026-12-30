@@ -263,6 +263,12 @@ def main():
     until("a song they wished for comes next", lambda: any("You wished: more reggae" in t for t, _ in screen()), timeout=240)
     shot("5-wish")
     adb("shell", "input", "swipe", "500", "600", "500", "1900", "300")
+    write("Tell the DJ", "play reggae song 7")
+    adb("shell", "input", "keyevent", "66")
+    see("Forget Reggae song 7")
+    adb("shell", "input", "swipe", "500", "1800", "500", "600", "400")
+    until("the song they asked for comes next", lambda: any("You asked for Reggae song 7" in t for t, _ in screen()), timeout=120)
+    adb("shell", "input", "swipe", "500", "600", "500", "1900", "300")
     tap("Skip")
     skipped = until("the skip is noticed", lambda: happened("SKIPPED"))
     assert len(skipped) == 1 and skipped[0][2] < 0.9, skipped
