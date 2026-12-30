@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.mcos.openfy
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -14,6 +15,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -42,16 +45,18 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 
-/** First the creators and the kinds of music they like, and what they never want to hear (all can be skipped), then songs to rate, then the DJ plays. */
+/** First the creators, the songs and the kinds of music they like, and what they never want to hear (all can be skipped), then songs to rate, then the DJ plays. */
 @Composable
 fun QuizScreen(leave: () -> Unit, listen: () -> Unit) {
     val app = LocalContext.current.app
     var quiz by remember { mutableStateOf<Quiz?>(null) }
+    var songs by remember { mutableStateOf(false) }
     var kinds by remember { mutableStateOf(false) }
     var never by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -71,9 +76,12 @@ fun QuizScreen(leave: () -> Unit, listen: () -> Unit) {
                 app.library.chooseKinds(names)
                 never = true
             }
+            q == null && songs -> {
+                LovedSongs { Button({ kinds = true }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Text("Next") } }
+            }
             q == null -> Creators { names ->
                 app.library.chooseCreators(names)
-                kinds = true
+                songs = true
             }
             else -> Rating(q) { app.music.endQuiz(); app.music.startDj(); listen() }
         }
@@ -111,6 +119,45 @@ private fun Creators(done: (List<String>) -> Unit) {
     Row(Modifier.padding(16.dp)) {
         if (chosen.isNotEmpty()) Button({ done(chosen) }) { Text("Next") }
         TextButton({ done(emptyList()) }) { Text("Skip this question") }
+    }
+}
+
+/** Searching for songs they love, without waiting until the DJ finds them. */
+@Composable
+fun LovedSongs(next: @Composable () -> Unit = {}) {
+    val app = LocalContext.current.app
+    val keyboard = LocalSoftwareKeyboardController.current
+    var words by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf(listOf<Song>()) }
+    var added by remember { mutableStateOf(listOf<Song>()) }
+    val worker = rememberWorker()
+    LaunchedEffect(words) {
+        val w = words.trim()
+        if (w.length < 2) { found = emptyList(); return@LaunchedEffect }
+        delay(700)  // (until they stop typing)
+        worker.run({ app.source.search(w) }) { found = it.filter(Song::pickable).take(8) }
+    }
+    app.changes  // (the hearts)
+    Note("Which songs do you love? The DJ looks for more like them.")
+    OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true, placeholder = { Text("Type a song") },
+        leadingIcon = { Icon(Icons.Default.Search, null) }, trailingIcon = { if (words.isNotEmpty()) IconButton({ words = "" }) { Icon(Icons.Default.Close, "Clear") } },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }))
+    val mine = added.filter { app.library.isLiked(it.id) }
+    if (mine.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (s in mine) InputChip(true, { app.love(s, false) }, { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, trailingIcon = { Icon(Icons.Default.Close, "Remove ${s.title}") })
+    }
+    next()  // (above the songs, which can be many)
+    if (worker.busy) Waiting("Searching…")
+    for (s in found) {
+        val loved = app.library.isLiked(s.id)
+        Row(Modifier.fillMaxWidth().clickable { app.love(s, !loved); if (!loved) added = (added + s).distinctBy { it.id } }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(s, 48.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${s.artist} · ${minutes(s.seconds)}", maxLines = 1, overflow = TextOverflow.Ellipsis, color = muted, style = MaterialTheme.typography.bodyMedium)
+            }
+            Icon(if (loved) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (loved) "You love ${s.title}" else "Love ${s.title}", tint = if (loved) MaterialTheme.colorScheme.primary else muted)
+        }
     }
 }
 

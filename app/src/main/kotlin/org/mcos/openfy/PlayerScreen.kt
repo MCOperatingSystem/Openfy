@@ -79,7 +79,7 @@ fun PlayerScreen(close: () -> Unit) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 val liked = app.library.isLiked(song.id)
-                IconButton({ app.library.happened(song, if (liked) What.UNLIKED else What.LIKED) }) {
+                IconButton({ app.love(song, !liked) }) {
                     Icon(if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (liked) "Unlike" else "Like", tint = if (liked) MaterialTheme.colorScheme.primary else muted)
                 }
                 IconButton(music::previous) { Icon(painterResource(R.drawable.skip_previous), "Back", Modifier.size(36.dp)) }
