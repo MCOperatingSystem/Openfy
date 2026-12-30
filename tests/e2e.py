@@ -192,6 +192,14 @@ def main():
     shot("2-creators")
     adb("shell", "input", "keyevent", "4") if any("keyboard" in t.lower() for t, _ in screen()) else None
     tap("Next")
+    see("Which songs do you love? The DJ looks for more like them.")
+    write("Type a song", "Trance song 7")
+    tap("Love Trance song 7")
+    until("the song they love", lambda: happened("LIKED"))
+    see("Remove Trance song 7")
+    shot("2-songs")
+    adb("shell", "input", "keyevent", "4") if any("keyboard" in t.lower() for t, _ in screen()) else None
+    tap("Next")
     see("What kinds of music do you like?")
     tap("Film music")
     tap("Game music")
@@ -301,7 +309,7 @@ def main():
     adb("shell", "input", "keyevent", "66")
     tap("More for Jazz song 12")
     tap("Like")
-    until("the heart is kept", lambda: happened("LIKED"))
+    until("the heart is kept", lambda: len(happened("LIKED")) == 2)
     tap("More for Jazz song 12")
     tap("Rate from 1 to 10")
     tap("8")

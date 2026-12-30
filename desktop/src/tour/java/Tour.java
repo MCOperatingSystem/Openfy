@@ -162,6 +162,12 @@ public class Tour {
         type("Type a name", "Jazz");
         press("Jazz artist 1", 30);
         press("Next", 10);
+        until("the songs they love", 10, () -> shows("Which songs do you love"));
+        type("Type a song", "Trance song 7");
+        press("Play Trance song 7", 30);
+        until("the song they love", 10, () -> has("Remove Trance song 7"));
+        picture("5-songs");
+        press("Next", 10);
         press("Film music", 10);
         press("Game music", 10);
         type("Type something else", "Sea shanties");
@@ -270,7 +276,7 @@ public class Tour {
         until("waiting for the phone", 10, () -> shows("Now press Yes on Test phone too"));
         phone.compared(true);
         until("both the same", 30, () -> shows("In sync") && has("From the phone") && theirs.playlists().stream().anyMatch(l -> l.getName().equals("Road trip")));
-        check(theirs.moods().size() == 2 && theirs.liked().size() == 1, "Moods or hearts are missing");
+        check(theirs.moods().size() == 2 && theirs.liked().size() == 2, "Moods or hearts are missing");
         press("From the phone", 10);
         press("More for Phone song", 10);
         press("Rate from 1 to 10\u2026", 10);

@@ -242,7 +242,7 @@ class Home(private val app: App, private val window: Window) : Screen(14) {
         page.add(Box().apply {
             add(label("Teach the DJ", "h2"))
             add(note("Rate some songs from 1 to 10 and the DJ knows what music you like."))
-            add(row(button("Find my taste", true) { window.show(QuizScreen(app, window)) }, make))
+            add(row(button("Find my taste", true) { window.show(QuizScreen(app, window)) }, button("Add songs you love") { window.show(LovedScreen(app)) }, make))
             add(wait)
         })
         page.add(thinks)
@@ -446,8 +446,52 @@ class UpNext(private val app: App) : Screen(6) {
     }
 }
 
+// -- songs they love
+/** Searching for songs they love, without waiting until the DJ finds them. A click on a song is its heart. */
+class LovedSongs(private val app: App, next: Component? = null) : Column(10) {
+    private val worker = Worker(app)
+    private var found = listOf<Song>()
+    private var added = listOf<Song>()
+    private val wait = busy("Searching…").apply { isVisible = false }
+    private val mine = JPanel(Wrap()).apply { isOpaque = false }
+    private var shown = listOf<Song>()
+    private val list = SongList(app)
+    val field = searchField("Type a song", typed = { words ->
+        if (words.length < 2) { worker.stop(); wait.isVisible = false; found = emptyList(); refresh() }
+        else {
+            wait.isVisible = true
+            // (after they stop typing)
+            worker.run({ app.source.search(words) }, { wait.isVisible = false }, 700) { wait.isVisible = false; found = it.filter(Song::pickable).take(8); refresh() }
+        }
+    }) { }
+
+    init { add(note("Which songs do you love? The DJ looks for more like them.")); add(field); add(mine); next?.let(::add); add(wait); add(list); refresh() }
+
+    fun stop() = worker.stop()
+    fun refresh() {
+        val now = added.filter { app.library.isLiked(it.id) }
+        if (now != shown) {
+            shown = now
+            mine.removeAll()
+            for (s in now) mine.add(button(s.title, icon = Icons.close.icon(14)) { app.like(s) }.apply { name = "Remove ${s.title}"; putClientProperty("html.disable", true) })
+        }
+        mine.isVisible = now.isNotEmpty()
+        list.show(found.map { s -> Line(s) { if (!app.library.isLiked(s.id)) added = (added + s).distinctBy { it.id }; app.like(s) } })
+        revalidate()
+        repaint()
+    }
+}
+
+class LovedScreen(app: App) : Screen(10) {
+    private val songs = LovedSongs(app)
+    init { page.add(label("Songs you love", "h1")); page.add(songs) }
+    override fun refresh() = songs.refresh()
+    override fun left() = songs.stop()
+    override fun shown() { SwingUtilities.invokeLater { songs.field.requestFocusInWindow() } }
+}
+
 // -- Find my taste
-/** First the creators and the kinds of music they like, and what they never want to hear (all can be skipped), then songs to rate, then the DJ plays. */
+/** First the creators, the songs and the kinds of music they like, and what they never want to hear (all can be skipped), then songs to rate, then the DJ plays. */
 class QuizScreen(private val app: App, private val window: Window) : Screen(10) {
     private val body = Column(10)
     private val worker = Worker(app)
@@ -455,6 +499,7 @@ class QuizScreen(private val app: App, private val window: Window) : Screen(10) 
     private var song: Song? = null
     private var chosen = app.library.creators()
     private var over = false
+    private var songs: LovedSongs? = null
 
     init {
         page.add(label("Find my taste", "h1"))
@@ -462,7 +507,8 @@ class QuizScreen(private val app: App, private val window: Window) : Screen(10) 
         creators()
     }
 
-    override fun left() { over = true; app.music.endQuiz(); worker.stop() }
+    override fun refresh() { songs?.refresh() }
+    override fun left() { over = true; songs?.stop(); app.music.endQuiz(); worker.stop() }
 
     private fun fill(vararg parts: Component) {
         body.removeAll()
@@ -505,6 +551,12 @@ class QuizScreen(private val app: App, private val window: Window) : Screen(10) 
     private fun liked(creators: List<String>) {
         worker.stop()
         app.library.chooseCreators(creators)
+        val loved = LovedSongs(app, row(button("Next", true) { songs?.stop(); songs = null; liked() }))
+        songs = loved
+        fill(loved)
+        SwingUtilities.invokeLater { loved.field.requestFocusInWindow() }
+    }
+    private fun liked() {
         kinds("What kinds of music do you like?", app.library.kinds()) { app.library.chooseKinds(it); hated() }
     }
     private fun hated() = kinds("What do you never want to hear?", app.library.never().map(Genres::typed), keep = true) { app.library.chooseNever(it); begin() }

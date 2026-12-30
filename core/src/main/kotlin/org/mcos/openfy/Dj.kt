@@ -46,6 +46,8 @@ class Dj(private val library: Library, private val source: Source, private val e
         val fitting = library.songs(of?.run { songs - byDj - disliked }.orEmpty()).ifEmpty { library.songs(of?.songs.orEmpty()) }
         // (it has to know how they sound; a few each time is enough)
         listen(fitting.filter { library.sound(it.id) == null && it.id !in deaf }.shuffled(random).take(LISTEN), patience / 3)
+        // the same for songs they love that never played here: named by the person, or loved on another device
+        if (fitting.isEmpty() && !hurry) listen(library.opinions(mood).filter { it.liked > 0.3 && library.sound(it.song.id) == null && it.song.id !in deaf }.sortedByDescending { it.liked * it.weight }.take(LISTEN).map { it.song }, patience / 3)
         val taste = library.taste(fitting, mood)
         val pool = if (fitting.isEmpty()) pool else near
         if (fitting.isNotEmpty()) {
@@ -316,6 +318,7 @@ class Quiz(private val library: Library, private val source: Source, private val
     // (nor the songs they rated another time)
     private val shown = HashSet<String>()
     private val liked = ArrayList<Song>()
+    private val loved = ArrayDeque<Song>()  // nothing like them was asked yet
     private val tried = LinkedHashMap<String, ArrayList<Pair<String, Int>>>()  // the artists and ratings of each genre
     private val artists = HashMap<String, ArrayList<Int>>()  // the ratings of each artist
     private var turn = 0
@@ -329,6 +332,9 @@ class Quiz(private val library: Library, private val source: Source, private val
 
     init {
         for (e in library.events()) if (e.mood == mood && e.what == What.RATED) library.song(e.song)?.let { shown += it.key; learn(it, e.value.toInt()) }
+        // (songs they love need no rating, but there may be more like them)
+        for (o in library.opinions(mood)) if (o.liked > 0.3 && o.song.key !in shown) { shown += o.song.key; loved += o.song; liked += o.song }
+        loved.shuffle(random)
     }
     // (what they named comes before everything else; what has no rating yet comes first)
     private val kinds = ArrayDeque(library.kinds(mood).shuffled(random).sortedBy { it in tried }.map(Genres::of))
@@ -375,6 +381,7 @@ class Quiz(private val library: Library, private val source: Source, private val
         // and until each had a song, the others are of the kinds they named (later one now and then)
         if (turn >= 15 && kinds.isEmpty() && turn % 9 == 4) library.kinds(mood).filter { !sure(tried[it].orEmpty()) }.takeIf { it.isNotEmpty() }?.let { kinds += Genres.of(it.random(random)) }
         if (kinds.isNotEmpty()) return kinds.use(::of)
+        if (turn % 3 == 2 && loved.isNotEmpty()) loved.use { source.similar(it).choose() }?.let { return it }
         val new = genres.filter { it.name !in tried }
         // the first ones go down the list
         if (tried.size < 6 && new.isNotEmpty()) return of(new.first())

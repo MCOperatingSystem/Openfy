@@ -289,6 +289,9 @@ class Music(private val app: App) : Player.Listener {
         }
     }
 
+    /** Listens to a song they love, so that the DJ knows what it is they love about it. */
+    fun hear(song: Song) { if (app.library.sound(song.id) == null && app.mayListenAhead) app.scope.launch { listenTo(song) } }
+
     private suspend fun listenTo(song: Song) = withContext(hearing) {
         try { app.ear.listen(song)?.let { app.library.heard(song, it) } } catch (e: Exception) { Log.w("Openfy", "Couldn't listen to ${song.id}", e) }
     }

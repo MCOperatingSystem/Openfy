@@ -113,7 +113,7 @@ private fun SongMenu(song: Song, open: Boolean, onRemove: Pair<String, () -> Uni
     val saved = song.id in app.library.downloads()
     DropdownMenu(true, close) {
         @Composable fun choice(text: String, what: () -> Unit) = DropdownMenuItem({ Text(text) }, { close(); what() })
-        choice(if (liked) "Unlike" else "Like") { app.library.happened(song, if (liked) What.UNLIKED else What.LIKED) }
+        choice(if (liked) "Unlike" else "Like") { app.love(song, !liked) }
         choice(app.library.rating(song.id)?.let { "Your rating: $it of 10" } ?: "Rate from 1 to 10") { rating = true }
         choice("Add to playlist") { adding = true }
         choice("Play next") { app.music.playNext(song) }
@@ -136,6 +136,11 @@ fun Numbers(now: Int? = null, rate: (Int) -> Unit) =
     }
 
 /** The DJ of this mood learns it at once. */
+fun App.love(song: Song, loved: Boolean) {
+    library.happened(song, if (loved) What.LIKED else What.UNLIKED)
+    if (loved) music.hear(song)
+}
+
 fun App.rate(song: Song, rating: Int) {
     library.happened(song, What.RATED, rating.toDouble())
     say("Rated $rating of 10")

@@ -95,15 +95,17 @@ fun Openfy() {
     var player by rememberSaveable { mutableStateOf(false) }
     var quiz by rememberSaveable { mutableStateOf(false) }
     var sync by rememberSaveable { mutableStateOf(false) }
+    var loved by rememberSaveable { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { app.messages.collectLatest { snack.showSnackbar(it) } }
-    fun open(id: Long) { tab = Tab.LIBRARY; list = id; quiz = false; sync = false; player = false }
+    fun open(id: Long) { tab = Tab.LIBRARY; list = id; quiz = false; sync = false; loved = false; player = false }
 
-    BackHandler(player || quiz || sync || list != null || tab != Tab.HOME) {
+    BackHandler(player || quiz || sync || loved || list != null || tab != Tab.HOME) {
         when {
             player -> player = false
             quiz -> { quiz = false; app.music.endQuiz() }
             sync -> sync = false
+            loved -> loved = false
             list != null -> list = null
             else -> tab = Tab.HOME
         }
@@ -114,7 +116,7 @@ fun Openfy() {
             if (!player && !quiz) Column {
                 if (app.music.song != null || app.music.choosing) MiniPlayer { player = true }
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                    for (t in Tab.entries) NavigationBarItem(tab == t, { list = null; sync = false; tab = t }, { Icon(t.icon, null) }, label = { Text(t.title) })
+                    for (t in Tab.entries) NavigationBarItem(tab == t, { list = null; sync = false; loved = false; tab = t }, { Icon(t.icon, null) }, label = { Text(t.title) })
                 }
             }
         },
@@ -124,7 +126,14 @@ fun Openfy() {
                 quiz -> QuizScreen(leave = { quiz = false; app.music.endQuiz() }, listen = { quiz = false; player = true })
                 player -> PlayerScreen { player = false }
                 sync -> SyncScreen { sync = false }
-                tab == Tab.HOME -> HomeScreen(startQuiz = { quiz = true }, open = ::open, showPlayer = { player = true }, showSync = { sync = true })
+                loved -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Heading("Songs you love", Modifier.weight(1f))
+                        IconButton({ loved = false }) { Icon(Icons.Default.Close, "Close") }
+                    }
+                    LovedSongs()
+                }
+                tab == Tab.HOME -> HomeScreen(startQuiz = { quiz = true }, open = ::open, showPlayer = { player = true }, showSync = { sync = true }, showLoved = { loved = true })
                 tab == Tab.SEARCH -> SearchScreen()
                 list != null -> ListScreen(list!!) { list = null }
                 else -> LibraryScreen { list = it }
@@ -161,7 +170,7 @@ fun PlayButton(modifier: Modifier = Modifier) {
 private class Learned(val songs: Int, val likes: List<String>, val dislikes: List<String>)
 
 @Composable
-private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: () -> Unit, showSync: () -> Unit) {
+private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: () -> Unit, showSync: () -> Unit, showLoved: () -> Unit) {
     val app = LocalContext.current.app
     val worker = rememberWorker()
     var forget by remember { mutableStateOf(false) }
@@ -194,6 +203,7 @@ private fun HomeScreen(startQuiz: () -> Unit, open: (Long) -> Unit, showPlayer: 
                 Text("Teach the DJ", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Text("Rate some songs from 1 to 10 and the DJ knows what music you like.", Modifier.padding(vertical = 4.dp), color = muted)
                 Button(startQuiz, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Find my taste") }
+                OutlinedButton(showLoved, Modifier.fillMaxWidth()) { Text("Add songs you love") }
                 if ((learned?.songs ?: 0) >= 5) {
                     if (worker.busy) Waiting("Making your playlist. This takes about a minute.")
                     else OutlinedButton({ worker.run({ makePlaylist(app) }) { open(it.id) } }, Modifier.fillMaxWidth()) { Text("Make a playlist of 25 songs") }

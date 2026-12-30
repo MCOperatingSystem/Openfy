@@ -102,4 +102,21 @@ class NeverTest {
         assertEquals(listOf("sad"), phone.never())
         assertEquals(listOf("Jazz"), phone.kinds())
     }
+
+    @Test fun `songs they name are heard and lead to more like them`() {
+        val share = (1L..6L).map { seed ->
+            val world = World(seed)
+            val lib = library("love$seed")
+            val love = world.songs.filter { world.genreOf(it) == "Trance" }.take(4)
+            love.forEach { lib.happened(it, What.LIKED) }
+            val dj = Dj(lib, world, ear(world), Random(seed))
+            val songs = (1..12).map { dj.pick(1).single().song.also { s -> lib.happened(s, What.FINISHED) } }
+            assertTrue(love.all { lib.sound(it.id) != null })
+            val asked = Quiz(lib, world, ear(world), Random(seed)).let { q -> (1..12).map { q.next().also { s -> q.rate(s, 5) } } }
+            assertTrue(asked.none { it.key in love.map(Song::key) } && asked.count { world.genreOf(it) == "Trance" } >= 3)
+            songs.count { world.genreOf(it) == "Trance" } / 12.0
+        }.average()
+        println("like the songs they love: $share")
+        assertTrue(share > 0.3)
+    }
 }

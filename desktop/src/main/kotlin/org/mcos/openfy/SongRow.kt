@@ -59,7 +59,11 @@ class SongRow(private val app: App) : Box({ null }, 12, BorderLayout(12, 0), 6) 
     private fun menu(at: Component, x: Int, y: Int) = songMenu(app, line).show(at, x, y)
 }
 
-fun App.like(song: Song) = library.happened(song, if (library.isLiked(song.id)) What.UNLIKED else What.LIKED)
+fun App.like(song: Song) {
+    val loved = !library.isLiked(song.id)
+    library.happened(song, if (loved) What.LIKED else What.UNLIKED)
+    if (loved) music.hear(song)
+}
 
 /** 1 to 10 to choose from. The DJ of this mood learns it at once. */
 fun rateMenu(app: App, song: Song) = JPopupMenu().also { menu ->
