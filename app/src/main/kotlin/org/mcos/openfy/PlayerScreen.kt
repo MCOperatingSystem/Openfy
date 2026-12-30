@@ -110,7 +110,12 @@ fun PlayerScreen(close: () -> Unit) {
             }
         }
         val next = music.queue.drop(music.index + 1)
-        if (next.isNotEmpty()) item { Column(Modifier.fillMaxWidth()) { Heading("Up next") } }
+        item {
+            Column(Modifier.fillMaxWidth()) {
+                Heading("Up next")
+                if (next.isEmpty()) Note("The DJ is thinking about the next song…")
+            }
+        }
         itemsIndexed(next) { i, s ->
             SongRow(s, "Remove from the queue" to { music.removeAt(music.index + 1 + i) }, music.whys[s.id]?.let { "${s.artist} · $it" }) { music.jump(music.index + 1 + i) }
         }
