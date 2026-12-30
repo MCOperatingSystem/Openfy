@@ -196,7 +196,7 @@ public class Tour {
         check(has("Forget never hip hop"), "It forgot what they hate");
         type(tell, "play reggae song 7");
         until("the song they asked for", 60, () -> rows().size() == 1 && rows().get(0).contains("Reggae song 7") && shows("You asked for Reggae song 7"));
-        press("Forget more Reggae song 7", 10);
+        press("Forget Reggae song 7", 10);
         type(tell, "more reggae");
         until("the wish again", 10, () -> has("Forget more reggae"));
         type(tell, "I hate country");

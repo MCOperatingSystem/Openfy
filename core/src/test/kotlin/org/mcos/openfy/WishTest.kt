@@ -136,15 +136,22 @@ class WishTest {
                 val (lib, wishes, dj) = ask(text)
                 val pick = dj.pick(1, listOf(world.songs[0])).single()
                 if (right != null) assertEquals(text, right to true, pick.song to pick.why.startsWith("You asked for "))
-                if (right == rick) { assertEquals(listOf("country"), lib.never()); assertEquals(listOf("more Never Gonna Give You Up"), wishes.all.map { it.words }) }
+                if (right == rick) { assertEquals(listOf("country"), lib.never()); assertEquals(listOf("Never Gonna Give You Up"), wishes.all.map { it.words }) }
                 if (right != drive) continue
-                // it stays the answer until it plays, and then comes what goes well with it
+                // it stays the answer until it plays, and then it's over
                 assertEquals(right, dj.pick(1, listOf(world.songs[0])).single().song)
-                assertTrue(right != dj.pick(1, listOf(right)).single().song)
                 wishes.played()
+                assertEquals(1, wishes.all.size)
                 val next = dj.pick(1, listOf(world.songs[0], right)).single()
-                assertTrue(next.why, next.song != right && !next.why.startsWith("You asked"))
+                assertTrue(next.why, next.song != right && !next.why.startsWith("You "))
+                assertTrue(wishes.all.isEmpty())
             }
+            // more of it is something else
+            val (_, more, dj) = ask("more how to train your dragon")
+            assertEquals(drive, dj.pick(1, listOf(world.songs[0])).single().song)
+            more.played()
+            dj.pick(1, listOf(world.songs[0], drive))
+            assertEquals(listOf("more how to train your dragon"), more.all.map { it.words })
             // somebody's name isn't one song, and a genre isn't either
             for (text in listOf("Alan Walker", "more jazz", "never rap", "less radioactive", "happy")) assertTrue(text, !ask(text).third.pick(1).single().why.startsWith("You asked"))
         }

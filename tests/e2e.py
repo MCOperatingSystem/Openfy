@@ -265,7 +265,7 @@ def main():
     adb("shell", "input", "swipe", "500", "600", "500", "1900", "300")
     write("Tell the DJ", "play reggae song 7")
     adb("shell", "input", "keyevent", "66")
-    see("Forget more Reggae song 7")
+    see("Forget Reggae song 7")
     adb("shell", "input", "swipe", "500", "1800", "500", "600", "400")
     until("the song they asked for comes next", lambda: any("You asked for Reggae song 7" in t for t, _ in screen()), timeout=120)
     adb("shell", "input", "swipe", "500", "600", "500", "1900", "300")

@@ -122,13 +122,12 @@ class Dj(private val library: Library, private val source: Source, private val e
         }
         for (w in wishes.all.filter { it.more && it.topic.isName }.sortedByDescending { it.strength }) {
             val topic = w.topic
-            if (!topic.looked) {
-                topic.top = top(topic.name)
-                topic.looked = true
-            }
+            if (!topic.looked) wishes.found(topic, top(topic.name))
             val song = topic.top ?: continue
             // (just asked for: then it may have played before, but not right now)
             if ((if (w.strength == 1.0) avoid.takeLast(2) else avoid).none { it.key == song.key }) return Pick(song, "You asked for ${topic.name}")
+            // (one song was asked for, and not an hour of the same)
+            if (topic.once) wishes.forget(w)
         }
         return null
     }
@@ -222,7 +221,7 @@ class Dj(private val library: Library, private val source: Source, private val e
         val topic = wish.topic
         val found = when {
             topic.song != null -> source.similar(topic.song)
-            // (what they named has played: now what goes well with it)
+            // (they want more of what they named: now what goes well with it)
             topic.top != null -> source.similar(topic.top!!)
             topic.genre != null -> source.genre(topic.genre).map { if (topic.isGenre) it.copy(genre = topic.genre.name) else it }
             else -> source.byCreator(whole(topic.name))
