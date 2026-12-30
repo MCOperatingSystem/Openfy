@@ -18,8 +18,8 @@ class NoMusic(message: String, cause: Throwable? = null) : Exception(message, ca
  */
 class Dj(private val library: Library, private val source: Source, private val ear: Ear, private val random: Random = Random(), private val mood: Long = library.mood,
          private val patience: Long = 75_000, private val wishes: Wishes = Wishes(library)) {
-    /** [topics]: the wishes it was found for. */
-    private class Found(val song: Song, val why: String, val fresh: Boolean, val topics: Set<String> = emptySet())
+    /** [topics]: the wishes it was found for. [from]: the song it's said to be like. */
+    private class Found(val song: Song, val why: String, val fresh: Boolean, val topics: Set<String> = emptySet(), val from: Song? = null)
 
     private val pool = LinkedHashMap<String, Found>()  // by Song.key
     private val near = LinkedHashMap<String, Found>()  // the same, of songs that go well with one playlist
@@ -133,7 +133,7 @@ class Dj(private val library: Library, private val source: Source, private val e
             liked.isNotEmpty() && dice < 0.45 -> {
                 val seed = liked[random.nextInt(liked.size)].song
                 // (what goes well with a song doesn't have to be the same genre)
-                add(source.similar(seed), "Goes well with ${seed.title}")
+                add(source.similar(seed), "Goes well with ${seed.title}", from = seed)
             }
             liked.isNotEmpty() && dice < 0.55 ->
                 add(liked.shuffled(random).take(3).map { it.song }, "One you know", fresh = false)
@@ -172,7 +172,7 @@ class Dj(private val library: Library, private val source: Source, private val e
         // (they asked for it, so it may also be one they know)
         for (s in found.filter { it.pickable }.shuffled(random).take(20)) {
             val old = pool.remove(s.key)
-            pool[s.key] = Found(old?.song ?: s, old?.why ?: "You wished: ${wish.words}", false, old?.topics.orEmpty() + topic.name)
+            pool[s.key] = Found(old?.song ?: s, old?.why ?: "You wished: ${wish.words}", false, old?.topics.orEmpty() + topic.name, old?.from)
         }
     }
     /** "walker" is Alan Walker for somebody who likes him. */
@@ -213,7 +213,7 @@ class Dj(private val library: Library, private val source: Source, private val e
      * [flows]: the way from song to song counts (in a playlist, what fits the playlist does). */
     private inner class Moment(last: Song?, private val flows: Boolean) {
         /** Feelings can only be heard, so it takes listening to more songs. */
-        val listen get() = if (now.any { it.topic.sounds.isNotEmpty() && !it.topic.isGenre && it.strength > 0.3 }) LISTEN * 2 else LISTEN
+        val listen get() = if (now.any { it.topic.sounds.isNotEmpty() && !it.topic.isGenre && it.strength > 0.3 }) LISTEN + 4 else LISTEN
         private val now = wishes.all
         private val all = library.sounds()
         private val average = FloatArray(Sounds.SIZE) { i -> if (all.isEmpty()) 0f else (all.sumOf { it[i].toDouble() } / all.size).toFloat() }
@@ -239,14 +239,14 @@ class Dj(private val library: Library, private val source: Source, private val e
             // a smooth way on from the last song, away from what was just skipped, and something else after a while of the same
             var flow = 0.0
             kept.firstOrNull()?.let { flow += 0.25 * alike(it, sound) }
-            for ((i, s) in skipped.withIndex()) flow -= maxOf(0.0, alike(s, sound)) * (0.9 - 0.3 * i)
+            for ((i, s) in skipped.withIndex()) flow -= maxOf(0.0, alike(s, sound)) * (1.2 - 0.4 * i)
             if (wish <= 0.3 && kept.size >= 4 && kept.all { alike(it, sound) > 0.5 }) flow -= 0.6
             return wish + flow
         }
     }
 
-    private fun add(songs: List<Song>, why: String, fresh: Boolean = true, pool: MutableMap<String, Found> = this.pool) {
-        for (s in songs.filter { it.pickable }.shuffled(random).take(15)) if (s.key !in pool) pool[s.key] = Found(s, why, fresh)
+    private fun add(songs: List<Song>, why: String, fresh: Boolean = true, pool: MutableMap<String, Found> = this.pool, from: Song? = null) {
+        for (s in songs.filter { it.pickable }.shuffled(random).take(15)) if (s.key !in pool) pool[s.key] = Found(s, why, fresh, from = from)
     }
 
     private fun choose(taste: Taste, fitting: List<Song>, choices: List<Found>, moment: Moment): Found? {
@@ -254,7 +254,9 @@ class Dj(private val library: Library, private val source: Source, private val e
         // (in a playlist, a daring choice would be a wrong one)
         val daring = if (fitting.isEmpty()) 1.0 else 0.4
         val imagined = taste.imagine(random, daring)
-        fun score(taste: (Song) -> Double, f: Found) = taste(f.song) + moment.score(f) - if (f.song.artist.lowercase() !in recentArtists) 0.0 else if (moment.askedFor(f)) 0.2 else 1.0
+        // (nobody listened to it yet: then it's probably as good as the song it's said to be like, and not just any song of its genre)
+        fun guess(taste: (Song) -> Double, f: Found) = if (f.from == null || library.sound(f.song.id) != null) taste(f.song) else (taste(f.song) + taste(f.from)) / 2
+        fun score(taste: (Song) -> Double, f: Found) = guess(taste, f) + moment.score(f) - if (f.song.artist.lowercase() !in recentArtists) 0.0 else if (moment.askedFor(f)) 0.2 else 1.0
         // listen to the most promising ones before choosing
         val best = choices.map { it to score(imagined, it) }.sortedByDescending { it.second }.take(moment.listen).map { it.first }
         listen(best.map { it.song }, patience / 3)
@@ -288,9 +290,9 @@ class Dj(private val library: Library, private val source: Source, private val e
     private companion object {
         val ears = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 4)) { Thread(it, "ear").apply { isDaemon = true } }
         const val ENOUGH = 12
-        const val LISTEN = 4
+        const val LISTEN = 6
         const val REMEMBER = 60
-        const val WISH = 2.0
+        const val WISH = 2.5
         const val HURRY = 3000L
     }
 }

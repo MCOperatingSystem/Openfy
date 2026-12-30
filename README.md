@@ -22,7 +22,7 @@ There is no account. What you listen to and what the DJ learned stay on your dev
 It is two small parts, and both run on your device:
 
 - **The ear**: [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) by Google (4 MB, Apache 2.0) listens to three moments of a song and hears genres, instruments and moods.
-- **The taste**: a Bayesian model (`core/.../Taste.kt`) that learns from every skip, finish, heart and rating in a moment. It knows how unsure it is, and tries new music where that's worth it.
+- **The taste**: a Bayesian model (`core/.../Taste.kt`) that learns from every skip, finish, heart and rating in a moment. It also compares every song with those you judged that sound most like it, so it knows that there is pop you love and pop you hate. It knows how unsure it is, and tries new music where that's worth it.
 
 ## Building
 
