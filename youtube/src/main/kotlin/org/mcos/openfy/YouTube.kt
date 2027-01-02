@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.mcos.openfy
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
@@ -57,6 +58,15 @@ class YouTube(private val aac: Boolean = false) : Source {
     override fun byCreator(name: String): List<Song> {
         val all = search(name)
         return all.filter { it.artist.contains(name, ignoreCase = true) }.ifEmpty { all }
+    }
+
+    /** (NewPipe Extractor leaves out how often songs were played, so this asks YouTube Music by itself) */
+    override fun versions(title: String): List<Played> {
+        val client = JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20261201.01.00").put("hl", "en").put("gl", "US")
+        val body = JSONObject().put("context", JSONObject().put("client", client)).put("query", title).put("params", "EgWKAQIIAWoKEAkQChAFEAMQBA==").toString().toByteArray()
+        val answer = Web.execute(Request.newBuilder().post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", body).setHeader("Content-Type", "application/json").build())
+        if (answer.responseCode() >= 400) throw IOException("YouTube said ${answer.responseCode()}")
+        return played(JSONObject(answer.responseBody()))
     }
 
     /** YouTube's own mix for this song. */
@@ -145,6 +155,31 @@ class YouTube(private val aac: Boolean = false) : Source {
         private val ID = Regex("(?:v=|youtu\\.be/)([\\w-]{11})")
         private val EXTRA = Regex("\\s*[(\\[][^)\\]]*\\b(official|lyrics?|audio|video|visuali[sz]er|hd|hq|4k|m/v)\\b[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
         private val VERSION = Regex("^(\\d{4}|remaster|live|radio|extended|original|from|single|album|mono|stereo|acoustic|remix|instrumental|edit).*", RegexOption.IGNORE_CASE)
+
+        /** The songs of an answer of YouTube Music: title; artist, album and length; "1.9B plays". */
+        fun played(answer: JSONObject): List<Played> {
+            val rows = ArrayList<JSONObject>()
+            fun look(at: Any?) {
+                // (Android's own JSON can't do more than this)
+                if (at is JSONObject) for (k in at.keys()) { if (k == "musicResponsiveListItemRenderer") rows += at.getJSONObject(k) else look(at.get(k)) }
+                else if (at is JSONArray) for (i in 0 until at.length()) look(at.get(i))
+            }
+            look(answer)
+            return rows.mapNotNull { row ->
+                val columns = row.optJSONArray("flexColumns") ?: return@mapNotNull null
+                val (title, about, plays) = (0 until 3).map { i ->
+                    val runs = columns.optJSONObject(i)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")?.optJSONArray("runs")
+                    runs?.let { r -> (0 until r.length()).joinToString("") { r.getJSONObject(it).optString("text") } }.orEmpty()
+                }
+                val id = row.optJSONObject("playlistItemData")?.optString("videoId").orEmpty()
+                val parts = about.split(" \u2022 ")
+                val seconds = parts.last().split(":").map { it.toIntOrNull() ?: return@mapNotNull null }.fold(0) { all, n -> all * 60 + n }
+                val many = Regex("^([\\d.]+)([KMB]?) play").find(plays) ?: return@mapNotNull null
+                if (id.isEmpty()) return@mapNotNull null
+                Played(Song(id, title, parts[0], seconds, "https://i.ytimg.com/vi/$id/mqdefault.jpg"),
+                    (many.groupValues[1].toDouble() * mapOf("K" to 1e3, "M" to 1e6, "B" to 1e9).getOrDefault(many.groupValues[2], 1.0)).toLong())
+            }
+        }
 
         /** The artist and the title. Videos are often called "Artist - Title (Official Video)", by anybody. */
         fun names(by: String, called: String): Pair<String, String> {

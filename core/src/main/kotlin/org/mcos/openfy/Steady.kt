@@ -51,5 +51,7 @@ class Steady(private val source: Source, private val slow: Long = 6000) : Source
     override fun byCreator(name: String) = ask { source.byCreator(name) }
     override fun similar(song: Song) = ask { source.similar(song) }
     override fun genre(genre: Genre) = ask { source.genre(genre) }
+    // (only a check: nobody should wait long for it)
+    override fun versions(title: String) = steadily(tries = 2, slow = 2500, hopeless = ::hopeless) { source.versions(title) }
     override fun audio(id: String) = ask { source.audio(id) }
 }

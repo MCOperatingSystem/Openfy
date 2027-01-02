@@ -47,6 +47,13 @@ class YouTubeTest {
         assertTrue(songs.first { it.pickable && !it.version }.let { "$it" }, songs.take(5).any { "Powell" in it.artist })
     }
 
+    @Test fun `how often songs were played`() {
+        val all = youtube.versions("The Spectre")
+        println("versions: " + all.take(5).map { "${it.song.artist}: ${it.song.title} ${it.song.seconds} s, ${it.plays}" })
+        assertTrue(all.first { it.song.artist == "Alan Walker" }.plays > 1_000_000_000)
+        assertTrue(Steady(youtube).original(Song("", "The Spectre", "Ray-X", 193, ""))?.artist == "Alan Walker")
+    }
+
     @Test fun sound() {
         val song = youtube.search("daft punk one more time").first()
         val address = try {
