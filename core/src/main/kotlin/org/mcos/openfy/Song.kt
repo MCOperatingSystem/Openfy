@@ -15,7 +15,7 @@ data class Song(val id: String, val title: String, val artist: String, val secon
     val version: Boolean get() = isVersion(title) || COPIERS.containsMatchIn(artist)
 
     companion object {
-        private val CHANGED = Regex("\\b(karaoke|sped[ -]?up|speed[ -]?up|slowed|nightcore|8d|bass[ -]?boosted|mash-?up|workout (mix|version|remix)|party hits|\\d+ ?bpm|made famous by|originally performed by|in the style of)\\b", RegexOption.IGNORE_CASE)
+        private val CHANGED = Regex("\\b(karaoke|sped[ -]?up|speed[ -]?up|slowed|nightcore|8d|bass[ -]?boosted|mash-?up|workout (mix|version|remix)|party hits|\\d+ ?bpm|made (famous|popular) by|originally performed by|in the style of)\\b", RegexOption.IGNORE_CASE)
         private val COPIERS = Regex("\\b(karaoke|tribute|workout|fitness|kidz bop|cover band|hit crew|party hits)\\b", RegexOption.IGNORE_CASE)
         // (these are also words in names of songs: "Cover Me Up")
         private val MAYBE = "\\b(remix(es|ed)?|covers?|parody|tribute|trailer|bootleg)\\b"

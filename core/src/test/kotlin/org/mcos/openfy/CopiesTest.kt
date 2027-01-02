@@ -29,7 +29,7 @@ class CopiesTest {
         assertEquals(null, realOne(Song("", "Another one", "Some band", 194, ""), spectre))
         assertEquals(null, realOne(Song("", "The Spectre", "Alan Walker, Somebody", 300, ""), spectre))
         assertTrue(sameArtist("K-391 & Alan Walker", "Alan Walker") && !sameArtist("Alan Walker", "Ray-X") && !sameArtist("X", "Ray-X"))
-        assertTrue(Song("", "The Spectre", "SuperFitness Workout", 200, "").version && Song("", "The Spectre (Workout Mix 132 bpm)", "x", 200, "").version)
+        assertTrue(Song("", "The Spectre", "SuperFitness Workout", 200, "").version && Song("", "The Spectre (Workout Mix 132 bpm)", "x", 200, "").version && Song("", "The Spectre (made popular by Alan Walker) [backing version]", "Party Tyme", 188, "").version)
     }
 
     /** Half of everything is a copy by nobody; the real ones are found by their title. */
