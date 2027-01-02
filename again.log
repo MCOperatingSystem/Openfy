@@ -1,0 +1,14 @@
+Picked up JAVA_TOOL_OPTIONS: -Dopenfy.source=http://127.0.0.1:9 -Dopenfy.phone=127.0.0.1 -javaagent:/__w/Openfy/Openfy/out/tour.jar=/__w/Openfy/Openfy/shots|again -Dopenfy.silent=1
+Openfy: Openfy 0.0.1 starts
+   0.8 the playlists
+   0.9 [Liked songs]
+   1.1 the liked song
+   1.1 [Downloads]
+   1.3 [Play all]
+   3.8 the MP3
+   3.9 [Road trip]
+   4.1 [More for Reggae song 1]
+   4.3 [Delete the MP3]
+   4.5 [Downloads]
+   4.7 no downloads
+   4.7 ok
