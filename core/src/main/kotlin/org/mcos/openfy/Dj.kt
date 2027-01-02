@@ -83,14 +83,24 @@ class Dj(private val library: Library, private val source: Source, private val e
             val wish = wishes.all.filter { it.more }.shuffled(random).firstOrNull { random.nextDouble() < it.strength }
             if (wish != null) try { searchFor(wish, pool) } catch (e: Exception) { failure = e }
             // (a look around for almost every song: what's left over is what wasn't good enough before)
-            var found: Found? = null
-            // (once more when everything it listened to turned out to be what they never want to hear)
-            for (attempt in 0 until if (never.topics.isEmpty()) 1 else 4) {
-                while ((tries == 0 && turn % 2 == 0 || choices(pool, blocked, known, never).size < ENOUGH) && tries++ < 6 + attempt) {
-                    try { if (fitting.isEmpty()) search(taste, opinions, never) else searchNear(fitting) } catch (e: Exception) { failure = e }
+            var found: Found?
+            var checks = 0
+            while (true) {
+                found = null
+                // (once more when everything it listened to turned out to be what they never want to hear)
+                for (attempt in 0 until if (never.topics.isEmpty()) 1 else 4) {
+                    while ((tries == 0 && turn % 2 == 0 || choices(pool, blocked, known, never).size < ENOUGH) && tries++ < 6 + attempt) {
+                        try { if (fitting.isEmpty()) search(taste, opinions, never) else searchNear(fitting) } catch (e: Exception) { failure = e }
+                    }
+                    found = choose(taste, fitting, choices(pool, blocked, known, never), Moment(avoid.lastOrNull(), flows = fitting.isEmpty(), never), never)
+                    if (found != null) break
                 }
-                found = choose(taste, fitting, choices(pool, blocked, known, never), Moment(avoid.lastOrNull(), flows = fitting.isEmpty(), never), never)
-                if (found != null) break
+                // somebody's copy of a song: the real one instead
+                val copy = found?.takeIf { !versions && !useless && it.song.key !in known && !askedFor(it.song) && checks++ < 4 } ?: break
+                val real = source.original(copy.song, if (hurry) HURRY / 2 else HURRY * 2) ?: break
+                pool.remove(copy.song.key)
+                blocked += copy.song.key
+                if (real.key !in blocked && !never.blocks(real)) { found = Found(real, copy.why, copy.fresh, copy.topics, copy.from); break }
             }
             if (found == null) break
             val key = found.song.key
@@ -102,6 +112,10 @@ class Dj(private val library: Library, private val source: Source, private val e
         if (out.isEmpty()) throw NoMusic("No music found", failure)
         return out
     }
+
+    /** They wished for more of whoever it's by. */
+    private fun askedFor(song: Song) = wishes.all.any { it.more && it.topic.isName && song.artist.contains(it.topic.name, ignoreCase = true) } ||
+        library.creators(mood).any { song.artist.equals(it, ignoreCase = true) }
 
     private fun chosen(song: Song) {
         used.addLast(song.key)
@@ -164,13 +178,24 @@ class Dj(private val library: Library, private val source: Source, private val e
         listen(best.map { it.song }, patience)
         val guess = library.taste(mood = mood)::guess
         // (on a slow phone, the songs it had no time for fill up the end of the list, by their genre)
-        val right = best.filter { !never.blocks(it.song) }
+        val right = real(best.filter { !never.blocks(it.song) }, blocked)
+        listen(right.map { it.song }, patience / 3)
         val out = right.filter { it.song.id !in deaf }.ifEmpty { right }
             .varied({ guess(it) - if (library.sound(it.id) == null) 100.0 else 0.0 }, count)
         if (out.isEmpty()) throw NoMusic("No music found", failure)
         for (f in out) { pool.remove(f.song.key); used.addLast(f.song.key) }
         while (used.size > REMEMBER) used.removeFirst()
         return out.map { it.song }.shuffled(random)
+    }
+
+    /** The same songs, with the real one for each that's somebody's copy. */
+    private fun real(all: List<Found>, blocked: Set<String>): List<Found> {
+        if (versions) return all
+        val answers = ears.invokeAll(all.map { f -> Callable { if (f.fresh) source.original(f.song) else null } }, 15, TimeUnit.SECONDS)
+        return all.zip(answers).mapNotNull { (f, answer) ->
+            val real = if (answer.isCancelled) null else answer.get()
+            if (real == null) f else if (real.key in blocked) null else Found(real, f.why, f.fresh, f.topics, f.from)
+        }.distinctBy { it.song.key }
     }
 
     private fun choices(pool: Map<String, Found>, blocked: Set<String>, known: Set<String>, never: Never): List<Found> =
@@ -212,7 +237,7 @@ class Dj(private val library: Library, private val source: Source, private val e
     private fun searchNear(songs: List<Song>) {
         val seed = songs[random.nextInt(songs.size)]
         val found = if (random.nextDouble() < 0.8) source.similar(seed) else source.byCreator(seed.artist)
-        add(found, "Goes well with ${seed.title}", pool = near)
+        add(found.filter { it.name != seed.name }, "Goes well with ${seed.title}", pool = near)
         while (near.size > 300) near.remove(near.keys.first())
     }
 
@@ -227,7 +252,7 @@ class Dj(private val library: Library, private val source: Source, private val e
             else -> source.byCreator(whole(topic.name))
         }
         // (they asked for it, so it may also be one they know)
-        for (s in found.filter { it.pickable && (versions || !it.version) }.shuffled(random).take(20)) {
+        for (s in found.filter { it.pickable && (versions || !it.version) && it.name != (topic.song ?: topic.top)?.name }.shuffled(random).take(20)) {
             val old = pool.remove(s.key)
             pool[s.key] = Found(old?.song ?: s, old?.why ?: "You wished: ${wish.words}", false, old?.topics.orEmpty() + topic.name, old?.from)
         }
@@ -300,7 +325,7 @@ class Dj(private val library: Library, private val source: Source, private val e
     }
 
     private fun add(songs: List<Song>, why: String, fresh: Boolean = true, pool: MutableMap<String, Found> = this.pool, from: Song? = null) {
-        for (s in songs.filter { it.pickable && (versions || !fresh || !it.version) }.shuffled(random).take(15)) if (s.key !in pool) pool[s.key] = Found(s, why, fresh, from = from)
+        for (s in songs.filter { it.pickable && (versions || !fresh || !it.version) && it.name != from?.name }.shuffled(random).take(15)) if (s.key !in pool) pool[s.key] = Found(s, why, fresh, from = from)
     }
 
     private fun choose(taste: Taste, fitting: List<Song>, choices: List<Found>, moment: Moment, never: Never): Found? {
@@ -397,7 +422,7 @@ class Quiz(private val library: Library, private val source: Source, private val
         var failure: Exception? = null
         val start = System.nanoTime()
         repeat(if (never.topics.isEmpty()) 8 else 14) {
-            val song = try { candidate() } catch (e: Exception) { failure = e; null }
+            val song = try { candidate()?.let { source.original(it) ?: it }?.takeIf { it.key !in shown && !never.blocks(it) } } catch (e: Exception) { failure = e; null }
             turn++
             if (song != null) {
                 shown += song.key
@@ -467,7 +492,7 @@ class Quiz(private val library: Library, private val source: Source, private val
     }
 
     /** (one of the first ones: those are the best known; and nobody they only gave low ratings) */
-    private fun List<Song>.choose() = filter { it.pickable && !never.blocks(it) && it.key !in shown && artists[it.artist.lowercase()]?.all { r -> r <= LOW } != true }
+    private fun List<Song>.choose() = filter { it.pickable && !it.version && !never.blocks(it) && it.key !in shown && artists[it.artist.lowercase()]?.all { r -> r <= LOW } != true }
         .take(12).shuffled(random).firstOrNull()
 
     private fun <T> List<T>.random(random: Random) = this[random.nextInt(size)]

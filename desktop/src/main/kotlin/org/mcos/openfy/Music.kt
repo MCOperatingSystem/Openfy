@@ -170,8 +170,10 @@ class Music(private val app: App) {
         val now = song
         wanted = true
         if (hasNext) {
-            now?.let { passed(it, position) }
+            // (first on to the next song: noticing the skip may take what comes after it out of the queue)
+            val at = position
             start(index + 1)
+            now?.let { passed(it, at) }
             fill()
         } else if (now == null || quiz || state == State.ENDED) fill(because = true)
         else if (!waiting) {

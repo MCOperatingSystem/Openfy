@@ -5,15 +5,18 @@ package org.mcos.openfy
 data class Song(val id: String, val title: String, val artist: String, val seconds: Int, val cover: String, val genre: String? = null) {
     /** The same song uploaded twice (video and audio only) has the same key. */
     val key: String = simple(title.replace(BRACKETS, " ")) + "|" + simple(artist)
+    /** The title without what's in brackets, for comparing. */
+    internal val name: String get() = key.substringBefore("|")
 
     /** Whether the DJ may pick it: hour-long mixes, whole albums and shorts are not songs. */
     val pickable: Boolean get() = seconds in 60..600 && NOT_A_SONG.none { it in title.lowercase() }
 
     /** Somebody's remix, cover, sped-up version or the like, and not the song itself. */
-    val version: Boolean get() = isVersion(title)
+    val version: Boolean get() = isVersion(title) || COPIERS.containsMatchIn(artist)
 
     companion object {
-        private val CHANGED = Regex("\\b(karaoke|sped[ -]?up|speed[ -]?up|slowed|nightcore|8d|bass[ -]?boosted|mash-?up)\\b", RegexOption.IGNORE_CASE)
+        private val CHANGED = Regex("\\b(karaoke|sped[ -]?up|speed[ -]?up|slowed|nightcore|8d|bass[ -]?boosted|mash-?up|workout (mix|version|remix)|party hits|\\d+ ?bpm|made (famous|popular) by|originally performed by|in the style of)\\b", RegexOption.IGNORE_CASE)
+        private val COPIERS = Regex("\\b(karaoke|tribute|workout|fitness|kidz bop|cover band|hit crew|party hits)\\b", RegexOption.IGNORE_CASE)
         // (these are also words in names of songs: "Cover Me Up")
         private val MAYBE = "\\b(remix(es|ed)?|covers?|parody|tribute|trailer|bootleg)\\b"
         private val AT_THE_END = Regex("[(\\[][^)\\]]*$MAYBE|\\s[-–|:]\\s.*$MAYBE|\\S\\s+$MAYBE\\s*$", RegexOption.IGNORE_CASE)
@@ -21,9 +24,9 @@ data class Song(val id: String, val title: String, val artist: String, val secon
         /** Whether somebody asks for such versions. */
         fun wantsVersion(words: String) = CHANGED.containsMatchIn(words) || Regex(MAYBE, RegexOption.IGNORE_CASE).containsMatchIn(words)
 
-        private val BRACKETS = Regex("[(\\[].*?[)\\]]")
+        internal val BRACKETS = Regex("[(\\[].*?[)\\]]")
         private val NOT_A_SONG = listOf("full album", "playlist", "#short", "compilation", "greatest hits", "nonstop", "non-stop", "megamix")
-        private fun simple(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+        internal fun simple(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
         /** Whether [words] are the name of [song], with or without who it's by. */
         internal fun named(song: Song, words: String): Boolean {
             val (title, artist) = simple(song.title.replace(BRACKETS, " ")).ifEmpty { simple(song.title) } to simple(song.artist)
@@ -40,6 +43,8 @@ interface Source {
     /** Songs that go well with this one. */
     fun similar(song: Song): List<Song>
     fun genre(genre: Genre): List<Song>
+    /** Songs with this title, by whoever, and how often each was played; empty when nobody knows. */
+    fun versions(title: String): List<Played> = emptyList()
     /** The web address of a song's sound right now (it stops working after some hours). */
     fun audio(id: String): String
     /** Whether asking again can't help. */
