@@ -106,6 +106,18 @@ class SyncTest {
         assertEquals(1, pc2.devices.size)
     }
 
+    @Test fun `the first sync and the next one don't wait for each other`() {
+        val (mine, theirs) = library("phone") to library("pc")
+        mine.happened(songs[0], What.LIKED)
+        val phone = SyncPhone(mine, file("phone.sync"), "phone", port)
+        val pc = computer(theirs)
+        // the computer's next call overtakes the first exchange
+        var slow = true
+        pc.changed = { if (slow && pc.meeting is Meeting.Done) { slow = false; Thread.sleep(1000) } }
+        connect(phone, pc)
+        until("the same", 8) { theirs.isLiked(songs[0].id) && phone.devices.single().last > 0 }
+    }
+
     @Test fun `different numbers are not connected`() {
         val phone = SyncPhone(library("phone"), file("phone.sync"), "Phone", port)
         val pc = computer(library("pc"))

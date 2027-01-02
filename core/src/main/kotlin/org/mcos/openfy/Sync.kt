@@ -154,11 +154,18 @@ abstract class Sync(protected val library: Library, private val file: File, priv
 
     // -- the same on both
     /** Gives each other what they have, when it isn't the same already. */
-    internal fun exchange(wire: Wire, device: Device, caller: Boolean): Unit = synchronized(merging) {
+    internal fun exchange(wire: Wire, device: Device, caller: Boolean) {
         wire.patience(30_000)
+        // (whoever is called only keeps others waiting once the caller talks: two calls at once would wait for each other)
+        val asked = if (caller) null else wire.receive()
+        synchronized(merging) { exchange(wire, device, asked) }
+    }
+    private fun exchange(wire: Wire, device: Device, asked: JSONObject?) {
+        val caller = asked == null
         fun swap(mine: JSONObject): JSONObject = if (caller) { wire.send(mine); wire.receive() } else wire.receive().also { wire.send(mine) }
         val mine = print()
-        val other = swap(JSONObject().put("fingerprint", mine)).getString("fingerprint")
+        val own = JSONObject().put("fingerprint", mine)
+        val other = (asked?.also { wire.send(own) } ?: swap(own)).getString("fingerprint")
         // (an older and a newer Openfy never become the same: they only try again when something changed on one of them)
         val older = caller && other != mine && device.given == mine to other
         if (other != mine && !older) {
