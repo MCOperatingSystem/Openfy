@@ -1,0 +1,176 @@
+Picked up JAVA_TOOL_OPTIONS: -Dopenfy.source=http://127.0.0.1:8766 -Dopenfy.phone=127.0.0.1 -javaagent:D:\a\Openfy\Openfy\out\tour.jar=D:\a\Openfy\Openfy\shots|first -Dopenfy.silent=1
+Openfy: Openfy 0.0.1 starts
+   0.9 the window
+   1.6 [Search]
+   1.8 [Songs or artists]
+   1.9 songs
+   3.5 [Play Reggae song 1]
+   5.2 music
+   5.2 the DJ's songs
+   5.2 [Like]
+   5.4 the heart
+   5.4 [Rate from 1 to 10]
+   5.6 [9]
+Openfy: says: Rated 9 of 10
+   5.8 the rating
+   5.8 [More for Reggae song 1]
+   6.0 [Your rating: 9 of 10…]
+   6.2 the numbers
+   6.6 [8]
+Openfy: says: Rated 8 of 10
+   6.8 the new rating
+   6.8 [Up next]
+  12.3 the DJ's next song, and only that one
+  13.9 the middle of the song
+  13.9 [Pause]
+  17.2 [Play]
+  18.8 going on
+  18.8 [Download as MP3]
+Openfy: says: Downloading Reggae song 1
+Openfy: says: Saved in C:\Users\runneradmin\Music\Openfy
+  20.3 the MP3
+  20.3 [Add to playlist]
+  20.5 [New playlist…]
+  20.7 the question
+  20.7 [Save]
+Openfy: says: Added to Road trip
+  21.0 [Road trip]
+  21.2 the song in it
+  21.2 [Download playlist]
+  21.4 it's a downloaded playlist
+  21.4 [Play all]
+  23.8 the DJ's songs in it
+  23.8 [Skip]
+  24.0 the DJ's song
+  24.0 [Skip]
+  27.3 the skipped song gone from it
+  28.4 [Search]
+  28.6 [Play Reggae song 1]
+  29.5 the song again
+  29.5 [Downloads]
+  31.1 the playlist's MP3s
+  31.1 [Road trip]
+  31.3 all of it
+  31.3 [More for Reggae song 33]
+  31.5 [Remove from this playlist]
+  31.7 [Downloads]
+  31.9 the MP3 of a song taken out is deleted
+  31.9 [Road trip]
+  32.1 [Download playlist]
+  32.4 [Delete them]
+  32.6 [Downloads]
+  32.8 only the person's own download is left
+  32.8 [Skip]
+  33.8 the next song
+  33.8 [Skip]
+  37.5 the next song
+  37.5 [Skip]
+  41.1 the next song
+  41.1 [Home]
+  41.3 what it learned
+  42.7 the song after the end
+  42.7 [Find my taste]
+  42.9 [Type a name]
+  43.4 [Jazz artist 1]
+  43.6 [Next]
+  43.8 the songs they love
+  43.8 [Type a song]
+  44.5 [Play Trance song 7]
+  44.8 the song they love
+  44.8 [Next]
+  45.0 [Film music]
+  45.2 [Game music]
+  45.4 [Type something else]
+  45.5 [Next]
+  45.7 what they hate
+  45.7 [Hip hop, rap]
+  46.0 [Next]
+  47.5 a song to rate
+  47.6 its sound
+  48.7 [3]
+  49.9 a song to rate
+  49.9 [10]
+  57.4 a song to rate
+  57.4 [I can't say]
+  58.9 a song to rate
+  58.9 [3]
+  60.4 a song to rate
+  60.4 [3]
+  61.9 a song to rate
+  61.9 [3]
+  63.5 a song to rate
+  63.5 [3]
+  64.1 a song to rate
+  64.1 [10]
+  65.2 a song to rate
+  65.2 [3]
+  67.1 a song to rate
+  67.1 [3]
+  68.2 a song to rate
+  68.2 [3]
+  75.4 a song to rate
+  75.4 [3]
+  76.1 [Start the DJ now]
+  80.5 the DJ's music
+  80.5 [Tell the DJ: more jazz, never rap, happy songs]
+  80.5 the wishes
+  87.9 a song they wished for
+  87.9 [Tell the DJ: more jazz, never rap, happy songs]
+  88.0 the song they asked for
+  88.0 [Forget Reggae song 7]
+  88.2 [Tell the DJ: more jazz, never rap, happy songs]
+  88.2 the wish again
+  88.2 [Tell the DJ: more jazz, never rap, happy songs]
+  88.2 it stays
+  88.2 [Tell the DJ: more jazz, never rap, happy songs]
+Openfy: says: Tell the DJ what you want more or less of, like: more jazz, never rap
+  88.2 what it can do
+  88.2 [Tell the DJ: more jazz, never rap, happy songs]
+  88.2 the other wish
+  90.6 another song
+  91.7 [Forget less jazz]
+  91.9 [Forget never country]
+  92.1 country may play again
+  92.1 one wish
+  92.1 [Skip]
+  95.2 the next song
+  95.2 [Skip]
+  99.2 the next song
+  99.2 [Home]
+  99.4 the wish at home too
+  99.4 [Make a playlist of 25 songs]
+ 108.8 the playlist
+ 110.4 scrolled to 1011 of 1011
+ 110.4 [Download playlist]
+ 114.7 [Download playlist]
+ 114.9 [Delete them]
+ 115.1 no download any more
+ 115.1 4 of 25 are jazz
+ 115.1 [Home]
+ 116.9 [Create a new mood]
+ 117.1 the question
+ 117.1 [Save]
+ 117.3 the new DJ
+ 118.4 [Skip]
+ 122.1 the new DJ's song
+ 122.1 [Skip]
+ 122.3 it learns
+ 122.3 [Mood Main]
+ 122.5 the first DJ still knows everything
+ 122.5 [Sync with phone]
+ 122.7 looking for it
+ 124.1 the number
+ 124.5 [Yes, it's the same]
+ 124.7 waiting for the phone
+Openfy: says: Test phone is connected
+Openfy: In sync with Test phone
+ 124.8 both the same
+ 124.8 [From the phone]
+ 125.0 [More for Phone song]
+ 125.2 [Rate from 1 to 10…]
+ 125.4 [10]
+Openfy: says: Rated 10 of 10
+Openfy: In sync with Test phone
+ 125.6 the rating on the phone
+ 125.6 [Sync with phone]
+ 126.2 ok
